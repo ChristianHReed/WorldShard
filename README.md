@@ -63,9 +63,8 @@ Full world design: [docs/map-and-world.md](docs/map-and-world.md). Game concept:
 | `game/` | **The game** in [Bevy](https://bevyengine.org) 0.20: draws the world, walking / running / swimming / jumping, mouse and touch controls, day/night, region banners, compass, map and fast travel, settings, breaking and digging (`game/src/breaking.rs`), autosave and the problem log. `game/web/index.html` is its web page; it picks WebGL 2 or WebGPU. |
 | `.github/workflows/web.yml` | Builds the game for the web (WebAssembly) on every push, checks WebGPU and runs the long smoke test in headless Chrome; `pages.yml` publishes `main` and each pull request's test build; `desktop.yml` builds Windows and Linux (and Mac for `main`). |
 | `src/bin/mapgen.rs` | Checks the world (peak heights, chunk counts) and writes a shaded preview (`world_preview.ppm`, 2 km per pixel) and a 16-bit heightmap (`world_height16.pgm`, value − 10,000 = metres). |
-| `web-prototype/index.html` | The first playable version: a single-page WebGL 2 web app at the old small scale (served at `/prototype/`). Kept as a record; the Rust game replaced it. |
 | `tools/island-map.html` | The illustrated top-down design map (canvas shaded relief) built from the same generator. |
-| `docs/` | World design, game concept, roadmap, a map of the code, free asset sources, prototype notes (the same as the claude.ai project's docs). |
+| `docs/` | World design, game concept, roadmap, a map of the code, free asset sources, notes on the first prototype (the same as the claude.ai project's docs). |
 
 ## Running
 
@@ -88,9 +87,6 @@ cargo test --release
 
 # World generator preview + mesh sizes (about 0.4 s)
 cargo run --release --bin mapgen
-
-# Web prototype: open the file in a browser (needs WebGL 2)
-open web-prototype/index.html
 ```
 
 ## Saving
@@ -119,7 +115,7 @@ Google Drive); **Open save** loads one back.
 The plan, phase by phase, and every design decision so far: [docs/roadmap.md](docs/roadmap.md).
 
 - [x] World design, regions and map
-- [x] Web prototype you can walk around
+- [x] Web prototype you can walk around (removed 2026-12-08, #22: the Rust game replaced it)
 - [x] World generator ported to Rust (verified identical to the JS version)
 - [x] Rust game in Bevy, built for the web with WebAssembly by GitHub Actions
 - [x] Full-size world (Australia-sized island), streamed terrain, fly-through mode; scaled down by half on 2026-12-08 (#21)

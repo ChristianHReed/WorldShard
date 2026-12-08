@@ -1,6 +1,6 @@
 # WorldShard — Web Prototype Notes (v0.4)
 
-`web-prototype/index.html` is the first playable version, built Nov 17, 2026. **It is no longer the game:** the Rust game (Bevy, built for the web) replaced it and is what's live at https://christianhreed.github.io/WorldShard/. The prototype is kept as it was, served at `/prototype/` (the **Prototype** button on the game's page), as a record of the first version. Everything below describes the prototype only.
+`web-prototype/index.html` was the first playable version, built Nov 17, 2026. **It is no longer the game:** the Rust game (Bevy, built for the web) replaced it and is what's live at https://christianhreed.github.io/WorldShard/. The prototype was removed on 2026-12-08 (#22), with its **Prototype** button and `/prototype/` page; it stays in the repo's history. This page is a record of the first version: everything below describes the prototype only.
 
 ## What it is
 - A **web app** you walk around in, in first person, on phone (touch joystick + drag to look) or desktop (WASD + mouse drag, Shift run, Space jump).
