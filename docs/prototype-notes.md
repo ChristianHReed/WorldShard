@@ -1,6 +1,6 @@
-# WorldShard — Web Prototype Notes (v0.3)
+# WorldShard — Web Prototype Notes (v0.4)
 
-`web-prototype/index.html` is the first playable version, built Nov 17, 2026. The game is moving to Rust; this prototype stays as the reference for the port.
+`web-prototype/index.html` was the first playable version, built Nov 17, 2026. **It is no longer the game:** the Rust game (Bevy, built for the web) replaced it and is what's live at https://christianhreed.github.io/WorldShard/. The prototype was removed on 2026-12-08 (#22), with its **Prototype** button and `/prototype/` page; it stays in the repo's history. This page is a record of the first version: everything below describes the prototype only.
 
 ## What it is
 - A **web app** you walk around in, in first person, on phone (touch joystick + drag to look) or desktop (WASD + mouse drag, Shift run, Space jump).
@@ -9,7 +9,7 @@
 
 ## Scale
 - 1 map pixel = 4 m. Island is ~2.9 km across; walking 5.5 m/s, running 13 m/s. Tallest peak ~580 m.
-- Much smaller than the design target (3–5 days to cross a region; two weeks to sail to the clouds). Scale is one number to change later.
+- Much smaller than the design target. The Rust game is design size: since 2026-12-08 (#21) half the first full size, an island about 1,560 km across with peaks 12.5 times their real heights.
 
 ## What's in each region (placeholder art)
 | Region | In the prototype |
@@ -22,16 +22,16 @@
 | Northwest — lakes & swampy forest | Pools, small lakes, olive forest, dead trees |
 
 ## World rules implemented
-- **Day/night:** 1 game hour = 1 real minute; sun rises in the east, moon and stars at night. Below the horizon is open space (the shard floats).
+- **Day/night:** 1 game hour = 1 real minute; sun rises in the east, moon and stars at night. Below the horizon is open space (the shard floats). (The game uses one real hour per game day.)
 - **Cloudwall:** ring of clouds around the Rim Sea; an invisible barrier stops the player before it (late-game only), with a message.
 - **Swimming** in the Rim Sea.
 - Region name banner on entering each region; compass; minimap.
 
 ## Saving
-- **Save file (Google Drive, no connector):** Menu → "Save file" offers a JSON file through the device's save/share menu so the player can put it in Google Drive; "Open save file" loads one back through the file picker. If the page can't offer a file, it shows the save text with a Copy button. *Not tested yet.*
+- **Save file (Google Drive, no connector):** Menu → "Save file" offers a JSON file through the device's save/share menu so the player can put it in Google Drive; "Open save file" loads one back through the file picker. If the page can't offer a file, it shows the save text with a Copy button. *Not tested in the prototype.* (The game's own Save file and Open save work the same way.)
 - **Quick save:** autosaves position, facing, time, day, visited regions and play time (every ~12 s while moving and when the tab is hidden) to the player's private slot when running inside Claude, otherwise to browser storage.
 
-## Known limits
-- Trees, rocks and mines are simple built-in shapes until CC0 assets go in.
-- No tree collision, no rivers, no natives, no items or player-built content yet.
-- No third-person character, sound, or weather spawning from the Cloudwall yet.
+## Known limits (of the prototype)
+- Trees, rocks and mines are simple built-in shapes.
+- No tree collision, no rivers, no natives, no items or player-built content.
+- No third-person character, sound, or weather spawning from the Cloudwall.
