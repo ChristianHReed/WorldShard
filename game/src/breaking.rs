@@ -740,14 +740,19 @@ pub fn break_props(
     let aim = [pos[0], pos[1] + 1.0 * scale as f64, pos[2]];
     let v = [aim[0] - pl.x, aim[1] - pl.y, aim[2] - pl.z];
     let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-    let dir = [v[0] / l, v[1] / l, v[2] / l];
-    pl.yaw = dir[0].atan2(-dir[2]);
-    pl.pitch = dir[1].atan2(dir[0].hypot(dir[2])) * 0.6;
-    let from = [pl.x, pl.y, pl.z];
+    pl.yaw = (v[0] / l).atan2(-v[2] / l);
+    pl.pitch = (v[1] / l).atan2((v[0] / l).hypot(v[2] / l)) * 0.6;
     let start = now_ms();
     let mut report = String::from("{\"tree\":true,\"hit\":false}");
-    for _ in 0..8 {
-        let Some(s) = strike(bk, pt, &ma, &samples, &mut meshes, &mut materials, &mut commands, t, &q, &pl, from, dir) else { break };
+    // strike its trunk a metre up from all round (as with an axe), until it falls (at most 32 blows)
+    for k in 0..32 {
+        let a = k as f64 * std::f64::consts::TAU / 8.0 + (k / 8) as f64 * 0.37;
+        let from = [pos[0] + a.sin() * 3.0, aim[1] + 0.3, pos[2] + a.cos() * 3.0];
+        let v = [aim[0] - from[0], aim[1] - from[1], aim[2] - from[2]];
+        let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        let Some(s) = strike(bk, pt, &ma, &samples, &mut meshes, &mut materials, &mut commands, t, &q, &pl, from, [v[0] / l, v[1] / l, v[2] / l]) else {
+            continue;
+        };
         report = format!(
             "{{\"tree\":true,\"hit\":true,\"model\":\"{}\",\"blows\":{},\"flew\":{},\"fell\":{},\"ms\":{:.0}}}",
             MODELS.get(s.model as usize).map_or("the ground", |m| m.name),
