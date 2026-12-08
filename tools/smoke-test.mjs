@@ -94,9 +94,24 @@ try {
     ok = false;
     note("TIMEOUT: loading cover never went away");
   }
+  note(`first view (tiled loading): ${await page.evaluate(() => window.wsFirstView || "not reported")}`);
   await new Promise((r) => setTimeout(r, 6000));
   await page.screenshot({ path: `${out}/1-start.png` });
-  note("screenshot 1-start.png");
+  note(`screenshot 1-start.png (chunks: ${await page.evaluate(() => window.wsChunks || "?")})`);
+  // turn right round: the land that was behind (loaded coarse) is filled in as it comes into view, with no holes
+  await page.focus("#bevy");
+  await page.keyboard.down("ArrowLeft");
+  await new Promise((r) => setTimeout(r, 1750));
+  await page.keyboard.up("ArrowLeft");
+  note(`turned round (chunks: ${await page.evaluate(() => window.wsChunks || "?")})`);
+  await new Promise((r) => setTimeout(r, 1500));
+  await page.screenshot({ path: `${out}/1b-turned-round-soon.png` });
+  await new Promise((r) => setTimeout(r, 8000));
+  await page.screenshot({ path: `${out}/1c-turned-round-later.png` });
+  note(`screenshots 1b-turned-round-soon.png, 1c-turned-round-later.png (chunks: ${await page.evaluate(() => window.wsChunks || "?")})`);
+  await page.keyboard.down("ArrowLeft");
+  await new Promise((r) => setTimeout(r, 1750));
+  await page.keyboard.up("ArrowLeft");
   await page.focus("#bevy");
   await page.keyboard.down("KeyW");
   await new Promise((r) => setTimeout(r, 8000));

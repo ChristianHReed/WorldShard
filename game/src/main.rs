@@ -33,6 +33,7 @@ use worldshard::meshgen::{self, model, MeshData, Placement, PropKinds, Tint, DET
 use worldshard::places::{places, MapImage};
 use worldshard::save::{SaveData, STORAGE_KEY};
 use worldshard::sky::{clock_rate, clock_text, sun_state};
+use worldshard::tiles::{self, Eye, Horizon, Stamp, Tops};
 use worldshard::worldgen::terrain::WALL_R;
 use worldshard::worldgen::Terrain;
 
@@ -259,7 +260,27 @@ struct Streamer {
     chunks: HashMap<NodeKey, Entity>,
     grass: HashMap<(i64, i64), Option<Entity>>,
     ready: bool,
+    /// (tiled loading) the chunks wanted, those in view first, and how many are in view; worked out again only
+    /// when the stamp changes or a new horizon is ready
+    want: Vec<NodeKey>,
+    n_view: usize,
+    stamp: Option<Stamp>,
+    /// the ground around the player that hides land behind it, and the next one being worked out
+    horizon: Option<Horizon>,
+    next_horizon: Option<Horizon>,
+    tops: Tops,
+    /// when the page opened (ms), for the first view's timing
+    started: f64,
 }
+
+/// Horizontal half-angle of the view, in radians (the camera's field of view is 55 degrees up and down).
+fn half_fov(win: &Query<&Window, With<bevy::window::PrimaryWindow>>) -> f64 {
+    let aspect = win.single().map_or(4.0 / 3.0, |w| (w.width() / w.height().max(1.0)) as f64);
+    ((55f64.to_radians() / 2.0).tan() * aspect).atan()
+}
+
+/// Directions of the horizon worked out per frame: a new one is ready in about a dozen frames.
+const HORIZON_PER_FRAME: usize = 8;
 
 #[derive(Resource)]
 struct SaveState {
@@ -1053,26 +1074,70 @@ fn stream_world(
     pl: Res<Player>,
     q: Res<Quality>,
     mut st: ResMut<Streamer>,
+    win: Query<&Window, With<bevy::window::PrimaryWindow>>,
 ) {
     let t = &w.0;
     let first = !st.ready;
     let ground = meshgen::ground_under(t, pl.x, pl.z, pl.y);
     let above = pl.y - ground;
+    if st.started == 0.0 {
+        st.started = now_ms();
+    }
 
-    // terrain: build missing chunks nearest first, a few per frame. The
-    // first view is built in batches behind the loading screen: built in a
-    // single frame, its burst of memory and uploads to the graphics chip was
-    // more than an iPhone 11 allows a page, and Safari closed it.
-    let want = lod::select_kv([pl.x, pl.y, pl.z], above, q.split_k, q.view);
+    // Tiled loading: what to load is worked out again only when the player crosses into another tile, turns or
+    // climbs past a step, or a new horizon is ready, and always from the middle of their tile. Land behind them
+    // or hidden behind nearer ground is coarser; land in view comes first.
+    let eye = Eye { x: pl.x, y: pl.y, z: pl.z, above, yaw: pl.yaw, half_fov: half_fov(&win) };
+    let stamp = eye.stamp();
+    let mut reselect = st.want.is_empty();
+    if st.stamp != Some(stamp) {
+        let moved = st.stamp.is_none_or(|o| o.tile != stamp.tile || o.climb != stamp.climb || o.flight != stamp.flight);
+        st.stamp = Some(stamp);
+        reselect = true;
+        if moved {
+            // flying high, nothing much is hidden: no horizon
+            let c = eye.settled();
+            st.next_horizon = (above < 300.0).then(|| Horizon::start([c.x, c.y, c.z], lod::view_distance_with(above, q.view).min(600_000.0)));
+            // (the last horizon stands in until the new one is ready, unless it was seen from far off: after
+            // fast travel, say)
+            let far_off = st.horizon.as_ref().is_some_and(|h| {
+                let e = h.eye();
+                (e[0] - c.x).hypot(e[2] - c.z) > 3.0 * tiles::TILE || (e[1] - c.y).abs() > 200.0
+            });
+            if above >= 300.0 || far_off {
+                st.horizon = None;
+            }
+        }
+    }
+    let st = &mut *st;
+    // (behind the loading screen the whole horizon is worked out at once, so the first view isn't built twice)
+    let per_frame = if first { Horizon::BINS } else { HORIZON_PER_FRAME };
+    if st.next_horizon.as_mut().is_some_and(|h| h.fill(t, per_frame)) {
+        st.horizon = st.next_horizon.take();
+        reselect = true;
+    }
+    if reselect {
+        let (want, n) = tiles::select(t, &eye.settled(), q.split_k, q.view, st.horizon.as_ref(), &mut st.tops);
+        st.want = want;
+        st.n_view = n;
+    }
+
+    // terrain: build missing chunks, those in view first, nearest first, a few per frame. The first view is
+    // built in batches behind the loading screen (built in a single frame, its burst of memory and uploads to
+    // the graphics chip was more than an iPhone 11 allows a page, and Safari closed it), and is shown once
+    // what is in view is built; the rest follows.
     let budget = if first { first_batch(&q) } else { 3 };
     let mut built = 0;
-    let mut missing = false;
-    for k in &want {
+    let mut view_missing = false;
+    let want = std::mem::take(&mut st.want);
+    for (i, k) in want.iter().enumerate() {
         if st.chunks.contains_key(k) {
             continue;
         }
-        if built >= budget {
-            missing = true;
+        if built >= budget || (first && i >= st.n_view) {
+            if i < st.n_view {
+                view_missing = true;
+            }
             break;
         }
         let c = meshgen::build_chunk(t, *k);
@@ -1091,6 +1156,8 @@ fn stream_world(
         st.chunks.insert(*k, e);
         built += 1;
     }
+    st.want = want;
+    let want = &st.want;
     // drop chunks that are no longer wanted, once whatever replaces them is ready
     let wanted: HashSet<NodeKey> = want.iter().copied().collect();
     let stale: Vec<NodeKey> = st
@@ -1130,9 +1197,16 @@ fn stream_world(
             commands.entity(e).despawn();
         }
     }
-    // the first view is ready once every chunk it wants is built
-    if !missing {
+    // the first view is ready once every chunk in view is built
+    if first && !view_missing {
         st.ready = true;
+        let msg = format!("{} chunks in view built of {} wanted, {:.1} s after the game started", st.n_view, st.want.len(), (now_ms() - st.started) / 1000.0);
+        info!("WorldShard first view: {msg}");
+        page_set_text("wsFirstView", &msg);
+    }
+    if built > 0 || reselect {
+        let have = st.want.iter().filter(|k| st.chunks.contains_key(k)).count();
+        page_set_text("wsChunks", &format!("{have}/{} built, {} in view, {} kept", st.want.len(), st.n_view, st.chunks.len()));
     }
 }
 
@@ -1159,6 +1233,13 @@ fn cells_near(x: f64, z: f64, cell: f64, radius: f64) -> Vec<(i64, i64)> {
     }
     v.sort_by_key(|&(i, j)| (i - ci).abs() + (j - cj).abs());
     v
+}
+
+/// Cells (of side `cell`) in view first, keeping their order otherwise (nearest first).
+fn view_first(cells: &mut Vec<(i64, i64)>, cell: f64, eye: &Eye) {
+    let (mut seen, rest): (Vec<_>, Vec<_>) = cells.drain(..).partition(|&(i, j)| eye.sees_square(i as f64 * cell, j as f64 * cell, cell, 0.2));
+    seen.extend(rest);
+    *cells = seen;
 }
 
 // ---------------------------------------------------------------------
@@ -1454,18 +1535,24 @@ fn stream_plants(
     mut pt: ResMut<Plants>,
     server: Res<AssetServer>,
     mips: Res<MipDone>,
+    win: Query<&Window, With<bevy::window::PrimaryWindow>>,
 ) {
     let t = &w.0;
     let first = !pt.ready;
     pt.ready = true;
     let ground = meshgen::ground_under(t, pl.x, pl.z, pl.y);
     let above = pl.y - ground;
+    let eye = Eye { x: pl.x, y: pl.y, z: pl.z, above, yaw: pl.yaw, half_fov: half_fov(&win) };
     let (near_want, mut far_want, detail_want) = if above < 400.0 {
         let all = cells_near(pl.x, pl.z, PROP_CELL, q.prop_radius);
-        let near: Vec<(i64, i64)> = cells_near(pl.x, pl.z, PROP_CELL, q.near_radius);
+        let mut near: Vec<(i64, i64)> = cells_near(pl.x, pl.z, PROP_CELL, q.near_radius);
         let near_set: HashSet<(i64, i64)> = near.iter().copied().collect();
-        let far: Vec<(i64, i64)> = all.into_iter().filter(|c| !near_set.contains(c)).collect();
-        let detail = if above < 60.0 && q.detail_radius > 0.0 { cells_near(pl.x, pl.z, DETAIL_CELL, q.detail_radius) } else { Vec::new() };
+        let mut far: Vec<(i64, i64)> = all.into_iter().filter(|c| !near_set.contains(c)).collect();
+        let mut detail = if above < 60.0 && q.detail_radius > 0.0 { cells_near(pl.x, pl.z, DETAIL_CELL, q.detail_radius) } else { Vec::new() };
+        // (tiled loading) what is in view first
+        view_first(&mut near, PROP_CELL, &eye);
+        view_first(&mut far, PROP_CELL, &eye);
+        view_first(&mut detail, DETAIL_CELL, &eye);
         (near, far, detail)
     } else {
         (Vec::new(), Vec::new(), Vec::new())

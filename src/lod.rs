@@ -14,8 +14,11 @@ pub const MAX_LEVEL: u8 = 17;
 pub const CHUNK_N: usize = 32;
 
 /// Grid cells per side for a chunk: big, distant chunks use fewer.
+/// (2026-12-08, first pass: far land as simpler shapes: 16 cells from 8 km chunks, 8 from 131 km.)
 pub fn chunk_n(k: &NodeKey) -> usize {
-    if k.size() >= 65_536.0 {
+    if k.size() >= 131_072.0 {
+        CHUNK_N / 4
+    } else if k.size() >= 8_192.0 {
         CHUNK_N / 2
     } else {
         CHUNK_N
@@ -99,7 +102,7 @@ pub fn view_distance_with(above: f64, chosen: f64) -> f64 {
 
 /// Chunks over the giant peaks and their range stay detailed from any
 /// distance, so their outlines stay sharp on the horizon.
-fn over_a_peak(k: &NodeKey) -> bool {
+pub fn over_a_peak(k: &NodeKey) -> bool {
     if k.size() <= 80_000.0 {
         return false;
     }
