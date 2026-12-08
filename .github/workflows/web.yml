@@ -67,7 +67,7 @@ jobs:
         shell: bash
         run: |
           set -e
-          mkdir -p dist/prototype
+          mkdir -p dist
           wasm-bindgen --target web --no-typescript --out-dir dist --out-name worldshard /tmp/ws-webgl.wasm
           wasm-bindgen --target web --no-typescript --out-dir dist --out-name worldshard_webgpu /tmp/ws-webgpu.wasm
           # shrink the downloads with wasm-opt (skipped if it is unavailable)
@@ -99,7 +99,6 @@ jobs:
           fi
           sed -i "s/__BUILD__/$B/" dist/index.html
           cp -r game/assets dist/assets
-          cp web-prototype/index.html dist/prototype/index.html
           touch dist/.nojekyll
           ls -la dist | tee -a build.log
 
