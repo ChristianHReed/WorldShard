@@ -56,6 +56,8 @@ pub struct WaterZone {
     rock_drawn: usize,
     test: String,
     test_t: f64,
+    /// the water's own time since the test's trench was dug (seconds)
+    test_sim: f64,
     test_spot: Option<(i64, i64)>,
     /// the test trench's spots (world x, z)
     trench: Vec<[f64; 2]>,
@@ -63,8 +65,22 @@ pub struct WaterZone {
 
 /// The ground as drawn at (x, z), or the bottom of a hole dug there.
 fn ground_at(bk: &Breakage, sm: &Sampler, x: f64, z: f64) -> f64 {
-    let drawn = sm.ground(x, z);
-    breaking::dug_ground(bk, x, z, drawn).unwrap_or(drawn)
+    dug_at(bk, sm, x, z).unwrap_or_else(|| sm.ground(x, z))
+}
+
+/// The bottom of a hole dug in the column at (x, z), or None where nothing near has been dug. A column takes the
+/// deepest the hole goes across it (its middle and four points round it), so a narrow trench that runs on the
+/// slant still joins up for the water, which only runs between columns side by side.
+fn dug_at(bk: &Breakage, sm: &Sampler, x: f64, z: f64) -> Option<f64> {
+    let mut deepest: Option<f64> = None;
+    for (ox, oz) in [(0.0, 0.0), (-0.2, -0.2), (0.2, -0.2), (-0.2, 0.2), (0.2, 0.2)] {
+        let drawn = sm.ground(x + ox, z + oz);
+        if let Some(g) = breaking::dug_ground(bk, x + ox, z + oz, drawn) {
+            let d = g - drawn;
+            deepest = Some(deepest.map_or(d, |e: f64| e.min(d)));
+        }
+    }
+    deepest.map(|d| sm.ground(x, z) + d)
 }
 
 fn zone_n(q: &Quality) -> i64 {
@@ -89,10 +105,7 @@ fn make_zone(t: &worldshard::world::Terrain, bk: &Breakage, pl: &Player, q: &Qua
     let low = col.water.map_or(feet, |l| l.min(feet));
     let mut spec = Spec::around(pl.x, pl.z, low, n, BELOW, ABOVE + (feet - low).max(0.0));
     spec.ny = spec.ny.min(64);
-    let cols = fluid::columns(&sm, &spec, &|x, z| {
-        let drawn = sm.ground(x, z);
-        breaking::dug_ground(bk, x, z, drawn)
-    });
+    let cols = fluid::columns(&sm, &spec, &|x, z| dug_at(bk, &sm, x, z));
     let mut zone = Zone::new(spec, cols);
     // lava hardened earlier (saved)
     for e in bk.edits().iter().filter(|e| e.kind == 2) {
@@ -102,8 +115,7 @@ fn make_zone(t: &worldshard::world::Terrain, bk: &Breakage, pl: &Player, q: &Qua
     for c in 0..n * n {
         let (i, k) = (c % n, c / n);
         let (x, z) = spec.column_xz(i, k);
-        let drawn = sm.ground(x, z);
-        if breaking::dug_ground(bk, x, z, drawn).is_some() {
+        if dug_at(bk, &sm, x, z).is_some() {
             let g = zone.col(i, k).ground;
             zone.set_ground(i, k, g);
         }
@@ -268,7 +280,15 @@ pub fn run_water(
         }
     }
 
-    z.step((time.delta_secs() as f64).min(0.1));
+    // in steps of at most a tenth of a second, so the water keeps its pace when frames are slow (up to half a
+    // second a frame)
+    let stepped = (time.delta_secs() as f64).min(0.5);
+    let mut left = stepped;
+    while left > 1e-9 {
+        let h = left.min(0.1);
+        z.step(h);
+        left -= h;
+    }
     // lava hardened: saved
     for (i, j, k) in std::mem::take(&mut z.events.rock) {
         bk.record_rock(z.cell_world(i, j, k));
@@ -296,12 +316,14 @@ pub fn run_water(
         }
     }
 
-    water_test(&mut wz.test, &mut wz.test_t, &mut wz.test_spot, &mut wz.trench, z, &mut bk, &mut pl);
+    water_test(&mut wz.test, &mut wz.test_t, &mut wz.test_sim, stepped, &mut wz.test_spot, &mut wz.trench, z, &mut bk, &mut pl);
 }
 
 /// The test hook: dig a real trench (as the player would) from the player to the nearest water, look along it,
-/// and once it is dug and the water has had ten seconds, report what ran in.
-fn water_test(test: &mut String, t0: &mut f64, spot: &mut Option<(i64, i64)>, trench: &mut Vec<[f64; 2]>, z: &mut Zone, bk: &mut Breakage, pl: &mut Player) {
+/// and once it is dug and the water has had ten seconds of its own time (frames can be slow, as in the smoke
+/// test's software rendering), report what ran in.
+#[allow(clippy::too_many_arguments)]
+fn water_test(test: &mut String, t0: &mut f64, sim: &mut f64, stepped: f64, spot: &mut Option<(i64, i64)>, trench: &mut Vec<[f64; 2]>, z: &mut Zone, bk: &mut Breakage, pl: &mut Player) {
     let key = page_get(TEST_KEY).unwrap_or_default();
     if !key.is_empty() && key != *test {
         *test = key;
@@ -338,15 +360,17 @@ fn water_test(test: &mut String, t0: &mut f64, spot: &mut Option<(i64, i64)>, tr
             page_set_text("wsWater", "{\"water\":false}");
         }
     }
-    // report ten seconds after the digging is done
+    // report ten of the water's seconds after the digging is done (or after two minutes at most)
     if let Some((i, k)) = *spot {
         if *t0 == 0.0 {
             if bk.dig_queue.is_empty() {
                 *t0 = now_ms();
+                *sim = 0.0;
             }
             return;
         }
-        if now_ms() - *t0 > 10_000.0 {
+        *sim += stepped;
+        if *sim >= 10.0 || now_ms() - *t0 > 120_000.0 {
             *spot = None;
             let w = z.waves.as_ref();
             let crest = w.map_or(0.0, |w| w.eta.iter().fold(0.0f64, |m, &e| m.max(e.abs())));
@@ -363,7 +387,8 @@ fn water_test(test: &mut String, t0: &mut f64, spot: &mut Option<(i64, i64)>, tr
                 }
             }
             let rep = format!(
-                "{{\"water\":true,\"wet\":{wet},\"of\":{dry_land},\"filled\":{:.2},\"ground\":{:.2},\"touched\":{},\"inflow\":{:.1},\"washed\":{:.2},\"waves\":{},\"crest\":{:.2},\"rock\":{}}}",
+                "{{\"water\":true,\"secs\":{:.1},\"wet\":{wet},\"of\":{dry_land},\"filled\":{:.2},\"ground\":{:.2},\"touched\":{},\"inflow\":{:.1},\"washed\":{:.2},\"waves\":{},\"crest\":{:.2},\"rock\":{}}}",
+                *sim,
                 z.water_in(i, k),
                 z.col(i.clamp(0, z.spec.n - 1), k.clamp(0, z.spec.n - 1)).ground,
                 z.touched.len(),

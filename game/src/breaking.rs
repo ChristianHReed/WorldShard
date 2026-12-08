@@ -121,8 +121,8 @@ pub struct Breakage {
     hide: bool,
     test: String,
     dig_test: String,
-    /// the gathering test: its key, the tree's foot, when it started, what had been gathered before, and which
-    /// step it is on
+    /// the gathering test: its key, the tree's foot, when it started (on `sim`'s clock), what had been gathered
+    /// before, and which step it is on
     gather_test: String,
     gather: Option<([f64; 3], f64, [u64; 3], u8, Key)>,
     /// every blow so far, in order (saved), and each thing's blows
@@ -138,6 +138,8 @@ pub struct Breakage {
     /// what has been gathered (litres of wood, stone, soil; saved), and the tool in hand
     pub inv: [u64; 3],
     pub tool: Tool,
+    /// the flying pieces' own time (seconds): they keep their pace when frames are slow, and the tests go by it
+    pub sim: f64,
 }
 
 impl Breakage {
@@ -816,15 +818,16 @@ fn start_gather_test(bk: &mut Breakage, pt: &Plants, pl: &mut Player) {
     for (ox, oz) in [(0.0, 0.0), (0.5, 0.0), (-0.5, 0.0), (0.0, 0.5), (0.0, -0.5)] {
         bk.dig_queue.push([foot[0] + ox, foot[2] + oz]);
     }
-    bk.gather = Some((foot, now_ms(), bk.inv, 0, key));
+    bk.gather = Some((foot, bk.sim, bk.inv, 0, key));
     info!("WorldShard gather test: digging out the foot of a tree at ({:.1}, {:.1})", foot[0], foot[2]);
 }
 
-/// ... then, once it has fallen and lies still, walk over it, and report what was picked up.
+/// ... then, once it has fallen and lies still, walk over it, and report what was picked up. (It goes by the
+/// pieces' own time, as frames can be slow: the smoke test's software rendering.)
 fn gather_test_step(bk: &mut Breakage, pl: &mut Player) {
     let Some((foot, t0, before, step, key)) = bk.gather else { return };
     let toppled = bk.broken.get(&key).is_some_and(|b| b.b.pieces.is_empty());
-    let age = now_ms() - t0;
+    let age = (bk.sim - t0) * 1000.0;
     if step == 0 && bk.dig_queue.is_empty() && age > 9000.0 {
         // walk along where it fell (the pieces lying there are picked up on the way)
         bk.gather = Some((foot, t0, before, 1, key));
@@ -933,7 +936,8 @@ pub fn break_props(
         }
     }
     if dig_test {
-        // dig four times at a spot 3 m ahead, then stand in the hole
+        // dig four times at a spot 3 m ahead with the shovel, then stand in the hole
+        bk.tool = Tool::Shovel;
         let ahead = [pl.x + pl.yaw.sin() * 3.0, pl.z - pl.yaw.cos() * 3.0];
         let surface = meshgen::drawn_height(t, ahead[0], ahead[1]);
         let mut dug = 0;
@@ -985,6 +989,7 @@ pub fn break_props(
     pl.yaw = (v[0] / l).atan2(-v[2] / l);
     pl.pitch = (v[1] / l).atan2((v[0] / l).hypot(v[2] / l)) * 0.6;
     let start = now_ms();
+    bk.tool = Tool::Axe;
     let mut report = String::from("{\"tree\":true,\"hit\":false}");
     // strike its trunk a metre up from all round (as with an axe), until it falls (at most 32 blows)
     for k in 0..32 {
@@ -1106,6 +1111,9 @@ pub fn update_broken(
 
 /// The pieces in flight: step them, and draw them as one mesh.
 pub fn step_flying(time: Res<Time>, pl: Res<Player>, mut bk: ResMut<Breakage>, mut meshes: ResMut<Assets<Mesh>>, mut vis: Query<&mut Visibility>) {
+    // the pieces' own time: up to half a second a frame
+    let stepped = (time.delta_secs() as f64).min(0.5);
+    bk.sim += stepped;
     // gathering: pieces lying still where the player walks are picked up
     let got = match bk.flying.as_mut() {
         Some(f) if !pl.fly && !f.chunks.bits.is_empty() => f.chunks.collect(pl.x - f.origin[0], pl.y - crate::EYE - f.origin[1], pl.z - f.origin[2], 1.2),
@@ -1126,7 +1134,13 @@ pub fn step_flying(time: Res<Time>, pl: Res<Player>, mut bk: ResMut<Breakage>, m
         }
         return;
     }
-    f.chunks.step(time.delta_secs().min(0.05) as f64);
+    // in steps of at most a twentieth of a second, so they keep their pace when frames are slow
+    let mut left = stepped;
+    while left > 1e-9 {
+        let h = left.min(0.05);
+        f.chunks.step(h);
+        left -= h;
+    }
     let m = debris_mesh(&f.chunks.mesh());
     if m.positions.is_empty() {
         return;

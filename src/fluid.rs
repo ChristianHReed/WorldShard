@@ -289,6 +289,7 @@ impl Zone {
         if i < 0 || k < 0 || i >= n || k >= n {
             return;
         }
+        let old = self.cols[(k * n + i) as usize].ground;
         self.cols[(k * n + i) as usize].ground = ground;
         self.touched.insert(k * n + i);
         let r = [i, 0, k, i + 1, self.spec.ny, k + 1];
@@ -299,6 +300,13 @@ impl Zone {
         let lava = &self.lava;
         let occ = |i: i64, j: i64, k: i64| solid(&spec, cols, rock, lava, i, j, k);
         self.water.displace(&occ, r);
+        // a column under the sea, a lake or a river dug deeper is held at the water's level from now on, like the
+        // zone's edges: that water goes on beyond what is simulated, and over a shallow bed (less than half a cell
+        // deep) there are no cells of it to run into the hole
+        let c = (k * n + i) as usize;
+        if self.cols[c].water.is_some() && ground < old && !self.edges.contains(&c) {
+            self.edges.push(c);
+        }
         self.water.changed = true;
         self.lava.changed = true;
     }
@@ -957,6 +965,42 @@ mod tests {
         assert!(z.inflow > 40.0);
         // the sea out at the edge is still at its level
         assert!((z.water_in(n - 1, 5) - 6.0).abs() < 0.01, "{}", z.water_in(n - 1, 5));
+    }
+
+    /// A trench dug from dry land only a metre into the sea, where the sea is less than half a cell deep (so it
+    /// holds no cells), still fills: the dug sea columns fill from the water round them, and the trench from
+    /// them. (The game's water test does this at a real beach.)
+    #[test]
+    fn a_trench_dug_just_into_the_shallows_fills() {
+        let n = 32;
+        // a flat shore: the sea is a hand deep for 4 m out (x 8 to 12 m), then shelves down
+        let cols = beach(n)
+            .into_iter()
+            .enumerate()
+            .map(|(c, col)| {
+                let x = (c as i64 % n) as f64 * U + U / 2.0;
+                if col.water.is_some() {
+                    Column { ground: -((x - 12.0) * 0.4).clamp(0.1, 3.0), ..col }
+                } else {
+                    col
+                }
+            })
+            .collect();
+        let mut z = Zone::new(spec(n), cols);
+        assert_eq!(z.water_in(18, 16), 0.0);
+        // a trench 1.5 m deep from x = 4 m to 9.5 m (a metre and a half into the sea)
+        for k in 15..17 {
+            for i in 8..19 {
+                z.set_ground(i, k, -1.5);
+            }
+        }
+        for _ in 0..600 {
+            z.step(1.0 / 30.0);
+        }
+        // the trench's dry-land end stands at sea level (three cells), fed by the sea
+        let end = z.water_in(9, 16);
+        assert!((end - 3.0).abs() < 0.2, "water at the trench's end: {end} cells");
+        assert!(z.inflow > 10.0, "inflow {}", z.inflow);
     }
 
     #[test]
