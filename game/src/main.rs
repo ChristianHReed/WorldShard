@@ -163,6 +163,14 @@ struct HazeUniform {
     /// ground detail and surf: x, z the camera's position (wrapped every
     /// 4,096 m), y seconds (wrapped), w detail strength
     detail: Vec4,
+    /// dug ground: the squares the terrain leaves out (x0, z0, x1, z1 from
+    /// the camera), as the dug patches draw their own ground there
+    holes: [Vec4; 16],
+    /// how high each hole goes (4 a vec4): above it (the bridge deck) is kept
+    holes_top: [Vec4; 4],
+    /// x: how many holes; y: 1 on the dug patches' own material (which
+    /// doesn't leave them out)
+    holes_n: Vec4,
 }
 
 /// The sky dome and the Cloudwall: their own shader (sky.wesl).
@@ -515,6 +523,9 @@ fn setup(
                 mist_col: Vec4::ONE,
                 peaks: [Vec4::ZERO; 24],
                 detail: Vec4::new(0.0, 0.0, 0.0, 1.0),
+                holes: [Vec4::ZERO; 16],
+                holes_top: [Vec4::ZERO; 4],
+                holes_n: Vec4::ZERO,
             } },
         }),
         water: materials.add(StandardMaterial {
@@ -805,6 +816,7 @@ fn move_player(
     w: Res<GameWorld>,
     mut pl: ResMut<Player>,
     mut banner: ResMut<Banner>,
+    bk: Res<Breakage>,
 ) {
     let dt = time.delta_secs().min(0.05) as f64;
     let t = &w.0;
@@ -908,7 +920,7 @@ fn move_player(
     }
     let run = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight) || joy.length() > 0.92;
     let (sy, cy) = (pl.yaw.sin(), pl.yaw.cos());
-    let ground = meshgen::stand_height(t, pl.x, pl.z, pl.y);
+    let ground = breaking::stand(&bk, t, pl.x, pl.z, pl.y);
 
     if pl.fly {
         let speed = FLY_SPEEDS[pl.fly_speed] * if run { 3.0 } else { 1.0 };
@@ -944,7 +956,7 @@ fn move_player(
         pl.x = nx;
         pl.z = nz;
         clamp_to_wall(&mut pl, &mut banner);
-        let g = meshgen::stand_height(t, pl.x, pl.z, pl.y);
+        let g = breaking::stand(&bk, t, pl.x, pl.z, pl.y);
         if swimming {
             pl.y += (water + 0.55 - pl.y) * (dt * 4.0).min(1.0);
             pl.vy = 0.0;
@@ -1746,6 +1758,7 @@ fn sky_and_light(
     mats: Res<Mats>,
     sky_mats: Res<SkyMats>,
     q: Res<Quality>,
+    bk: Res<Breakage>,
 ) {
     let s = sun_state(pl.hours);
     clear.0 = rgb(s.sky_col);
@@ -1821,6 +1834,18 @@ fn sky_and_light(
         // (no close-up ground detail on lite quality: it costs too much there)
         let detail = if q.name == "lite" { 0.0 } else { 1.0 };
         u.detail = Vec4::new(pl.x.rem_euclid(4096.0) as f32, (pl.play_sec % 4096.0) as f32, pl.z.rem_euclid(4096.0) as f32, detail);
+        let (holes, tops, n) = breaking::hole_rects(&bk, pl.x, pl.z);
+        u.holes = holes;
+        u.holes_top = tops;
+        u.holes_n = Vec4::new(n as f32, 0.0, 0.0, 0.0);
+    }
+    // dug patches draw their ground with the same look (but keep their own squares)
+    if let Some(h) = bk.patch_material() {
+        let ext = ground_materials.get(&mats.ground).map(|g| g.extension.clone());
+        if let (Some(ext), Some(mut pm)) = (ext, ground_materials.get_mut(h)) {
+            pm.extension = ext;
+            pm.extension.u.holes_n.y = 1.0;
+        }
     }
 
     // sky and Cloudwall: gradient, sun, clouds that drift and vary by day

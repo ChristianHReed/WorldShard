@@ -3,8 +3,10 @@
 //! Turn on Break (the button, or B on a keyboard), then tap or click something within reach. A ball is
 //! knocked out of it where you aim and the pieces fly; whatever is no longer joined to the ground falls
 //! whole and breaks apart where it lands. A broken thing is drawn from its pieces with its own textures, and
-//! its cuts are closed with flat faces in the colour of its stuff. (First pass: broken things mend once you
-//! leave the area, and nothing is gathered yet; gathering comes in its own phase.)
+//! its cuts are closed with flat faces in the colour of its stuff. Tap the ground and you dig: the 8 m patch
+//! there becomes a shell of the same two triangles the terrain draws (so it looks the same), with soil
+//! under its grass, and you can walk down into the hole. (First pass: broken things mend once you leave the
+//! area, and nothing is gathered yet; gathering comes in its own phase.)
 //!
 //! The engine work (shells, picking, the meshes to draw) is in the `worldshard` library (`breakage` and
 //! `voxel`), where it is tested; this module only connects it to the game.
@@ -17,19 +19,28 @@ use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, VertexAttributeValues};
 use bevy::prelude::*;
 
-use worldshard::breakage::{broken_meshes, debris_mesh, prop_shell, ray_hit, smin_for, HeightGrid, PartMesh, TexSample, STRIDE};
+use worldshard::breakage::{
+    broken_meshes, debris_mesh, ground_patch, march, patch_corner, patch_ground, patch_meshes, patch_of, prop_shell, ray_hit, smin_for, HeightGrid,
+    PartMesh, TexSample, STRIDE,
+};
 use worldshard::meshgen::{self, model, PropKind, Tint, MODELS, PROP_CELL};
 use worldshard::voxel::shell::{prepare, Breakable, Chunks, Cubes, Place, Shell};
 use worldshard::worldgen::Terrain;
 
-use crate::{now_ms, page_get, page_set_text, plant_material, to_mesh, Anchor, FlyButton, GameWorld, ModelAssets, Plants, Player, Quality};
+use crate::{now_ms, page_get, page_set_text, plant_material, to_mesh, Anchor, FlyButton, GameWorld, GroundMaterial, Mats, ModelAssets, Plants, Player, Quality};
 
 /// How far you can reach to break something (metres).
 const REACH: f64 = 9.0;
 /// The ball one blow knocks out (radius, metres).
 const BLOW_R: f64 = 0.35;
+/// The ball one dig takes out of the ground (radius, metres).
+const DIG_R: f64 = 0.45;
+/// Dug patches kept at most (each holds about a megabyte); the farthest mend first.
+const MAX_PATCHES: usize = 48;
 /// The page key the smoke test sets to break the nearest tree.
 const TEST_KEY: &str = "worldshard-break-test";
+/// The page key the smoke test sets to dig a hole in front of the player.
+const DIG_KEY: &str = "worldshard-dig-test";
 
 /// A small copy of each texture, kept when its mipmaps are made, for the colours of cut faces and pieces.
 #[derive(Resource, Default)]
@@ -59,6 +70,16 @@ struct Broken {
     dirty: bool,
 }
 
+/// A dug patch of ground.
+struct Patch {
+    b: Breakable,
+    at: Place,
+    /// how high its ground goes (the terrain leaves out its square up to here)
+    top: f64,
+    entity: Option<Entity>,
+    dirty: bool,
+}
+
 /// The pieces in flight, in a frame around `origin` (so they stay precise far from the island's centre).
 struct Flying {
     chunks: Chunks,
@@ -71,6 +92,8 @@ struct Flying {
 pub struct Breakage {
     shells: HashMap<u16, Arc<Shell>>,
     broken: HashMap<Key, Broken>,
+    patches: HashMap<(i64, i64), Patch>,
+    patch_mat: Option<Handle<GroundMaterial>>,
     flying: Option<Flying>,
     /// screen points tapped while Break is on, waiting to be carried out
     taps: Vec<Vec2>,
@@ -80,6 +103,49 @@ pub struct Breakage {
     /// a whole model needs hiding (something new broke)
     hide: bool,
     test: String,
+    dig_test: String,
+}
+
+impl Breakage {
+    /// The dug patches' own ground material, once there is one.
+    pub fn patch_material(&self) -> Option<&Handle<GroundMaterial>> {
+        self.patch_mat.as_ref()
+    }
+}
+
+/// Where to stand at (x, z): the ground, the bridge deck, or the bottom of a hole dug there.
+pub fn stand(bk: &Breakage, t: &Terrain, x: f64, z: f64, y: f64) -> f64 {
+    let g = meshgen::stand_height(t, x, z, y);
+    let Some(pa) = bk.patches.get(&patch_of(x, z)) else { return g };
+    let drawn = meshgen::drawn_height(t, x, z);
+    if pa.b.whole() || (g - drawn).abs() > 0.05 {
+        return g; // (on the bridge deck, not the ground)
+    }
+    patch_ground(&pa.b, &pa.at, x, z, drawn).unwrap_or(pa.at.y)
+}
+
+/// The squares the terrain leaves out round the player (the nearest 16 dug patches that are drawn), from the
+/// player's position, how high each goes, and how many.
+pub fn hole_rects(bk: &Breakage, px: f64, pz: f64) -> ([Vec4; 16], [Vec4; 4], usize) {
+    let mut near: Vec<(f64, (i64, i64), f64)> = bk
+        .patches
+        .iter()
+        .filter(|(_, pa)| pa.entity.is_some())
+        .map(|(&k, pa)| {
+            let (x0, z0, c) = patch_corner(k);
+            ((x0 + c / 2.0 - px).hypot(z0 + c / 2.0 - pz), k, pa.top)
+        })
+        .collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut rects = [Vec4::ZERO; 16];
+    let mut tops = [Vec4::ZERO; 4];
+    let n = near.len().min(16);
+    for (i, &(_, k, top)) in near.iter().take(16).enumerate() {
+        let (x0, z0, c) = patch_corner(k);
+        rects[i] = Vec4::new((x0 - px) as f32, (z0 - pz) as f32, (x0 + c - px) as f32, (z0 + c - pz) as f32);
+        tops[i / 4][i % 4] = top as f32;
+    }
+    (rects, tops, n)
 }
 
 /// Break on and off, and taps (quick touches or clicks that don't drag) while it is on.
@@ -298,6 +364,12 @@ fn strike(
     dir: [f64; 3],
 ) -> Option<Strike> {
     let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    // the ground along the ray (dug patches as they are now)
+    let ground = march(from, dir, REACH, 0.05, |p| match bk.patches.get(&patch_of(p[0], p[2])) {
+        Some(pa) => pa.b.stuff_near(p[0] - pa.at.x, p[1] - pa.at.y, p[2] - pa.at.z, 0.04) == 1,
+        None => p[1] <= meshgen::drawn_height(t, p[0], p[2]),
+    });
+    let ground_t = ground.map_or(f64::INFINITY, |g| g.0);
     // things whose rough bounds the ray passes through, nearest first
     let mut cands: Vec<(f64, Key, meshgen::Placement, [f64; 3])> = Vec::new();
     for &cell in pt.near.keys() {
@@ -336,12 +408,15 @@ fn strike(
             }
         };
         if let Some((d, local)) = ray_hit(b, &at, from, dir, REACH) {
-            if best.as_ref().is_none_or(|b| d < b.0) {
+            if d < ground_t && best.as_ref().is_none_or(|b| d < b.0) {
                 best = Some((d, key, p, at, local));
             }
         }
     }
-    let (_, key, p, at, local) = best?;
+    let Some((_, key, p, at, local)) = best else {
+        let (_, point) = ground?;
+        return dig(bk, commands, meshes, materials, t, q, pl, point);
+    };
     let shell = bk.shells.get(&p.model)?.clone();
     let br = bk.broken.entry(key).or_insert_with(|| Broken {
         b: Breakable::new(shell.clone()),
@@ -365,6 +440,68 @@ fn strike(
         f.chunks.drop(&falling, STRIDE, &rel, 0.9, 1.1, &fall_caps, Some(&*shell), None);
     }
     Some(Strike { model: p.model, fell, flew, blows })
+}
+
+/// Dig a ball out of the ground at `point` (world): every patch it reaches is made breakable (the first time)
+/// and cut; the soil flies, and anything left hanging falls.
+#[allow(clippy::too_many_arguments)]
+fn dig(
+    bk: &mut Breakage,
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    t: &Terrain,
+    q: &Quality,
+    pl: &Player,
+    point: [f64; 3],
+) -> Option<Strike> {
+    let r = DIG_R;
+    let mut keys = vec![];
+    for (dx, dz) in [(-r, -r), (r, -r), (-r, r), (r, r)] {
+        let k = patch_of(point[0] + dx, point[2] + dz);
+        if !keys.contains(&k) {
+            keys.push(k);
+        }
+    }
+    let mut thrown = Vec::new();
+    let (mut flew, mut fell) = (0, 0);
+    for k in keys {
+        let pa = bk.patches.entry(k).or_insert_with(|| {
+            let start = now_ms();
+            let (shell, at) = ground_patch(t, k);
+            prepare(&shell);
+            let top = shell.hi[1] + at.y + 0.5;
+            info!("WorldShard ground patch {:?}: {} pieces, made in {:.0} ms", k, shell.pieces.len(), now_ms() - start);
+            Patch { b: Breakable::new(Arc::new(shell)), at, top, entity: None, dirty: false }
+        });
+        let local = [point[0] - pa.at.x, point[1] - pa.at.y, point[2] - pa.at.z];
+        let gone = pa.b.blow(local[0], local[1], local[2], r);
+        let falling = pa.b.collapse();
+        let caps = std::mem::take(&mut pa.b.fall_caps);
+        pa.dirty = true;
+        flew += gone.len();
+        fell += falling.len();
+        thrown.push((pa.b.shell.clone(), pa.at, gone, falling, caps));
+    }
+    // keep the nearest patches; the farthest mend
+    if bk.patches.len() > MAX_PATCHES {
+        let mut far: Vec<((i64, i64), f64)> = bk.patches.iter().map(|(&k, pa)| (k, (pa.at.x - pl.x).hypot(pa.at.z - pl.z))).collect();
+        far.sort_by(|a, b| b.1.total_cmp(&a.1));
+        for (k, _) in far.into_iter().take(bk.patches.len() - MAX_PATCHES) {
+            if let Some(e) = bk.patches.remove(&k).and_then(|pa| pa.entity) {
+                commands.entity(e).despawn();
+            }
+        }
+    }
+    let f = flying_frame(bk, commands, meshes, materials, t, q, pl, point);
+    for (shell, at, gone, falling, caps) in thrown {
+        let rel = Place { x: at.x - f.origin[0], y: at.y - f.origin[1], z: at.z - f.origin[2], yaw: 0.0, scale: 1.0 };
+        f.chunks.throw_pieces(&gone, STRIDE, &rel, 14.0, 1.0, Some(4.0), Cubes::Shell(&*shell));
+        if !falling.is_empty() {
+            f.chunks.drop(&falling, STRIDE, &rel, 0.6, 0.6, &caps, Some(&*shell), None);
+        }
+    }
+    Some(Strike { model: u16::MAX, fell, flew, blows: 1 })
 }
 
 /// Carry out taps (and the smoke test's request): each is a ray from the camera through the tapped point.
@@ -392,8 +529,15 @@ pub fn break_props(
         }
         _ => false,
     };
+    let dig_test = match page_get(DIG_KEY) {
+        Some(v) if !v.is_empty() && v != bk.dig_test => {
+            bk.dig_test = v;
+            true
+        }
+        _ => false,
+    };
     let taps = std::mem::take(&mut bk.taps);
-    if taps.is_empty() && !test {
+    if taps.is_empty() && !test && !dig_test {
         return;
     }
     let mut rays = Vec::new();
@@ -407,8 +551,29 @@ pub fn break_props(
     }
     for (from, dir) in rays {
         if let Some(s) = strike(bk, pt, &ma, &samples, &mut meshes, &mut materials, &mut commands, t, &q, &pl, from, dir) {
-            info!("WorldShard break: {} (blow {}, {} pieces flew, {} fell)", MODELS[s.model as usize].name, s.blows, s.flew, s.fell);
+            let what = MODELS.get(s.model as usize).map_or("the ground", |m| m.name);
+            info!("WorldShard break: {} (blow {}, {} pieces flew, {} fell)", what, s.blows, s.flew, s.fell);
         }
+    }
+    if dig_test {
+        // dig four times at a spot 3 m ahead, then stand in the hole
+        let ahead = [pl.x + pl.yaw.sin() * 3.0, pl.z - pl.yaw.cos() * 3.0];
+        let surface = meshgen::drawn_height(t, ahead[0], ahead[1]);
+        let mut dug = 0;
+        for _ in 0..4 {
+            // straight down onto the bottom of the hole so far
+            let bottom = stand(bk, t, ahead[0], ahead[1], surface + 1.0);
+            let from = [ahead[0], bottom + 2.0, ahead[1]];
+            if strike(bk, pt, &ma, &samples, &mut meshes, &mut materials, &mut commands, t, &q, &pl, from, [0.0, -1.0, 0.0]).is_some() {
+                dug += 1;
+            }
+        }
+        let bottom = stand(bk, t, ahead[0], ahead[1], surface + 1.0);
+        let report = format!("{{\"dug\":{dug},\"depth\":{:.2}}}", surface - bottom);
+        // look down into it
+        pl.pitch = -0.6;
+        info!("WorldShard dig test: {report}");
+        page_set_text("wsDig", &report);
     }
     if !test {
         return;
@@ -450,7 +615,7 @@ pub fn break_props(
         let Some(s) = strike(bk, pt, &ma, &samples, &mut meshes, &mut materials, &mut commands, t, &q, &pl, from, dir) else { break };
         report = format!(
             "{{\"tree\":true,\"hit\":true,\"model\":\"{}\",\"blows\":{},\"flew\":{},\"fell\":{},\"ms\":{:.0}}}",
-            MODELS[s.model as usize].name,
+            MODELS.get(s.model as usize).map_or("the ground", |m| m.name),
             s.blows,
             s.flew,
             s.fell,
@@ -472,12 +637,43 @@ pub fn update_broken(
     mut pt: ResMut<Plants>,
     pl: Res<Player>,
     ma: Res<ModelAssets>,
+    mats: Res<Mats>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut ground_mats: ResMut<Assets<GroundMaterial>>,
     mut parts: Query<(&PropPart, &mut Visibility)>,
 ) {
     let bk = &mut *bk;
     let pt = &mut *pt;
+    // dug ground: each changed patch drawn again (its ground with the terrain's look, its cuts flat)
+    if bk.patches.values().any(|pa| pa.dirty) {
+        if bk.patch_mat.is_none() {
+            if let Some(g) = ground_mats.get(&mats.ground).cloned() {
+                bk.patch_mat = Some(ground_mats.add(g));
+            }
+        }
+        let caps_mat = caps_material(bk, &mut materials);
+        let Some(ground_mat) = bk.patch_mat.clone() else { return };
+        for pa in bk.patches.values_mut().filter(|pa| pa.dirty) {
+            pa.dirty = false;
+            if let Some(e) = pa.entity.take() {
+                commands.entity(e).despawn();
+            }
+            let (pieces, caps) = pa.b.surface_parts();
+            let (top, flat) = patch_meshes(&pieces, &caps);
+            let tf = Transform::from_xyz((pa.at.x - pl.x) as f32, pa.at.y as f32, (pa.at.z - pl.z) as f32);
+            let parent = commands.spawn((Anchor { x: pa.at.x, y: pa.at.y, z: pa.at.z }, tf, Visibility::default())).id();
+            if !top.positions.is_empty() {
+                let (mesh, aabb) = to_mesh(top);
+                commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(ground_mat.clone()), aabb, ChildOf(parent)));
+            }
+            if !flat.positions.is_empty() {
+                let (mesh, aabb) = to_mesh(flat);
+                commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(caps_mat.clone()), aabb, ChildOf(parent)));
+            }
+            pa.entity = Some(parent);
+        }
+    }
     let mended: Vec<Key> = bk.broken.keys().filter(|k| !pt.near.contains_key(&k.0)).copied().collect();
     for k in mended {
         if let Some(e) = bk.broken.remove(&k).and_then(|br| br.entity) {

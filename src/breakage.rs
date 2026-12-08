@@ -295,6 +295,160 @@ impl HeightGrid {
     }
 }
 
+// ── dug ground ──
+
+/// How far a dug patch goes below its lowest corner (metres).
+pub const PATCH_DEPTH: f64 = 3.0;
+/// The smallest piece of dug ground (metres).
+pub const PATCH_SMIN: f64 = 0.25;
+
+/// Which patch of ground a point is in. Patches are the finest terrain cells (8 m), so a patch is cut from the
+/// same two triangles the ground is drawn with there, and looks exactly like the ground round it.
+pub fn patch_of(x: f64, z: f64) -> (i64, i64) {
+    let (cell, o) = (crate::meshgen::finest_cell(), -crate::lod::ROOT_SIZE / 2.0);
+    (((x - o) / cell).floor() as i64, ((z - o) / cell).floor() as i64)
+}
+
+/// A patch's corner (smallest x and z) in world metres, and its side.
+pub fn patch_corner(p: (i64, i64)) -> (f64, f64, f64) {
+    let (cell, o) = (crate::meshgen::finest_cell(), -crate::lod::ROOT_SIZE / 2.0);
+    (o + p.0 as f64 * cell, o + p.1 as f64 * cell, cell)
+}
+
+/// Linear light to sRGB (0..1).
+pub fn linear_to_srgb(c: f32) -> f32 {
+    if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+/// What the ground is made of under its surface (sRGB 0..1), as a first pass: rock in rocky places, the
+/// canyon and the heights; sand where it is sandy; else brown soil.
+pub fn soil_colour(s: &crate::worldgen::terrain::Sample) -> [f64; 3] {
+    if s.canyon || s.rock >= 0.5 || s.h > 4200.0 {
+        [0.47, 0.44, 0.40]
+    } else if s.sand > 0.5 {
+        [0.72, 0.62, 0.45]
+    } else {
+        [0.40, 0.29, 0.19]
+    }
+}
+
+/// A patch of ground as a breakable shell, in its own frame: x and z from its corner, y from `PATCH_DEPTH`
+/// below its lowest corner (`at` places it). The top is the terrain's two triangles with their colours,
+/// normals and ground detail; the sides and bottom close it (hidden until a hole reaches them), and its
+/// inside is soil.
+pub fn ground_patch(t: &crate::worldgen::Terrain, p: (i64, i64)) -> (Shell, Place) {
+    use crate::meshgen::ground_look;
+    let (x0, z0, cell) = patch_corner(p);
+    let h = |x: f64, z: f64| t.height(x, z);
+    let corner = |i: f64, j: f64| {
+        let (x, z) = (x0 + i * cell, z0 + j * cell);
+        let s = t.sample(x, z);
+        let (n, c, uv) = ground_look(&s, h(x - cell, z), h(x + cell, z), h(x, z - cell), h(x, z + cell), cell);
+        (s.h, n, c, uv)
+    };
+    let cs = [corner(0.0, 0.0), corner(1.0, 0.0), corner(0.0, 1.0), corner(1.0, 1.0)];
+    let base = cs.iter().map(|c| c.0).fold(f64::INFINITY, f64::min) - PATCH_DEPTH;
+    let pos = [[0.0, cs[0].0 - base, 0.0], [cell, cs[1].0 - base, 0.0], [0.0, cs[2].0 - base, cell], [cell, cs[3].0 - base, cell]];
+    let mid = t.sample(x0 + cell / 2.0, z0 + cell / 2.0);
+    let soil = soil_colour(&mid);
+    let mut tris = Vec::new();
+    let mut hid = Vec::new();
+    // the top: (a, c, b) and (b, c, d), as the terrain chunks draw it
+    for tri in [[0usize, 2, 1], [1, 2, 3]] {
+        for k in tri {
+            let (_, n, c, uv) = cs[k];
+            let q = pos[k];
+            let srgb = [linear_to_srgb(c[0]), linear_to_srgb(c[1]), linear_to_srgb(c[2])];
+            tris.extend_from_slice(&[q[0], q[1], q[2], srgb[0] as f64, srgb[1] as f64, srgb[2] as f64]);
+            tris.extend_from_slice(&[uv[0] as f64, uv[1] as f64, 0.0, n[0] as f64, n[1] as f64, n[2] as f64]);
+        }
+        hid.push(0u8);
+    }
+    // the sides and the bottom (part 1), facing out
+    let mut quad = |a: [f64; 3], b: [f64; 3], c: [f64; 3], d: [f64; 3], n: [f64; 3]| {
+        for q in [a, b, c, a, c, d] {
+            tris.extend_from_slice(&[q[0], q[1], q[2], soil[0], soil[1], soil[2], 0.0, 0.0, 1.0, n[0], n[1], n[2]]);
+        }
+        hid.extend_from_slice(&[1, 1]);
+    };
+    let low = |q: [f64; 3]| [q[0], 0.0, q[2]];
+    let [a, b, c, d] = pos;
+    quad(a, b, low(b), low(a), [0.0, 0.0, -1.0]);
+    quad(d, c, low(c), low(d), [0.0, 0.0, 1.0]);
+    quad(c, a, low(a), low(c), [-1.0, 0.0, 0.0]);
+    quad(b, d, low(d), low(b), [1.0, 0.0, 0.0]);
+    quad(low(a), low(b), low(d), low(c), [0.0, -1.0, 0.0]);
+    let mut shell = shell_of(&tris, EXTRA, PATCH_SMIN, None, Some(&hid));
+    shell.inside = Some(soil);
+    (shell, Place { x: x0, y: base, z: z0, yaw: 0.0, scale: 1.0 })
+}
+
+/// A dug patch's meshes, in its own frame: the ground still on top (for the terrain's own material: colours
+/// as linear light, its ground detail in uv) and everything flat (the cut faces and any side or bottom a hole
+/// shows), coloured.
+pub fn patch_meshes(pieces: &[f32], caps: &[f32]) -> (MeshData, MeshData) {
+    let st = STRIDE;
+    let mut top = MeshData::default();
+    let mut flat = MeshData::default();
+    for t in pieces.chunks_exact(st * 3).chain(caps.chunks_exact(st * 3)) {
+        let n = flat_normal(t, st);
+        let ground = t[9].round() == 0.0;
+        let m = if ground { &mut top } else { &mut flat };
+        for v in t.chunks_exact(st) {
+            m.indices.push(m.positions.len() as u32);
+            m.positions.push([v[0], v[1], v[2]]);
+            m.colors.push([srgb_to_linear(v[3]), srgb_to_linear(v[4]), srgb_to_linear(v[5]), 1.0]);
+            if ground {
+                let q = [v[10], v[11], v[12]];
+                let l = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2]).sqrt();
+                m.normals.push(if l > 1e-6 { [q[0] / l, q[1] / l, q[2] / l] } else { n });
+                m.uvs.push([v[7], v[8]]);
+            } else {
+                m.normals.push(n);
+            }
+        }
+    }
+    (top, flat)
+}
+
+/// Where to stand in a dug patch: the top of what is left in the column at (x, z), scanning down from
+/// `from_y` (world metres; the ground's own height if the column is whole there). None where the column is
+/// dug out to the patch's bottom.
+pub fn patch_ground(b: &Breakable, at: &Place, x: f64, z: f64, from_y: f64) -> Option<f64> {
+    let (lx, lz) = (x - at.x, z - at.z);
+    let sm = b.shell.smin;
+    let step = sm / 3.0;
+    let mut y = from_y - at.y;
+    if b.holds(lx, y - 0.02, lz) && b.stuff_near(lx, y - step * 0.5, lz, step * 0.4) == 1 {
+        return Some(from_y);
+    }
+    while y > 0.0 {
+        y -= step;
+        if b.stuff_near(lx, y, lz, step * 0.4) == 1 {
+            return Some(at.y + y + step * 0.5);
+        }
+    }
+    None
+}
+
+/// Step along a ray (world space, unit `dir`) until `solid` says a point is inside something: the distance and
+/// the point. `step` sets how finely it looks.
+pub fn march(from: [f64; 3], dir: [f64; 3], reach: f64, step: f64, solid: impl Fn([f64; 3]) -> bool) -> Option<(f64, [f64; 3])> {
+    let mut t = 0.0;
+    while t <= reach {
+        let p = [from[0] + dir[0] * t, from[1] + dir[1] * t, from[2] + dir[2] * t];
+        if solid(p) {
+            return Some((t, p));
+        }
+        t += step;
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -417,6 +571,73 @@ mod tests {
         assert!(cap.colors.iter().any(|c| c[2] == 0.0 && (c[0] > 0.0 || c[1] > 0.0) && c[0] <= srgb_to_linear(0.5) + 1e-3));
         let dm = debris_mesh(&b.surface().chunks_exact(STRIDE).flat_map(|v| v[..7].to_vec()).collect::<Vec<_>>());
         assert_eq!(dm.positions.len() % 3, 0);
+    }
+
+    /// A dug patch matches the terrain round it exactly (the same corner colours, normals and ground detail as
+    /// the finest terrain chunk's vertices), digs into soil, and you stand at the bottom of the hole.
+    #[test]
+    fn a_patch_of_ground_matches_the_terrain_and_digs_into_soil() {
+        let t = crate::worldgen::Terrain::new();
+        let (sx, sz) = crate::meshgen::spawn_point();
+        let p = patch_of(sx, sz);
+        let (x0, z0, cell) = patch_corner(p);
+        assert!(x0 <= sx && sx < x0 + cell && z0 <= sz && sz < z0 + cell);
+        assert!((cell - 8.0).abs() < 1e-9, "patches are the finest 8 m cells");
+        // the finest terrain chunk that holds the patch, and its vertex at the patch's corner
+        let ground = crate::meshgen::ground_under(&t, sx, sz, f64::INFINITY);
+        let key = crate::lod::select([sx, ground + 2.0, sz], 2.0)
+            .into_iter()
+            .find(|k| {
+                let (kx, kz) = k.corner();
+                (k.size() / crate::lod::chunk_n(k) as f64 - cell).abs() < 1e-9 && kx <= x0 && x0 < kx + k.size() && kz <= z0 && z0 < kz + k.size()
+            })
+            .expect("a finest chunk under the player");
+        let chunk = crate::meshgen::build_chunk(&t, key).terrain.expect("land");
+        let (cx, cz) = key.centre();
+        let vi = chunk
+            .positions
+            .iter()
+            .position(|q| ((q[0] as f64 + cx) - x0).abs() < 1e-3 && ((q[2] as f64 + cz) - z0).abs() < 1e-3)
+            .expect("the corner vertex");
+        let (shell, at) = ground_patch(&t, p);
+        let sh = Arc::new(shell);
+        // the whole patch draws as the two triangles, and its corner looks like the chunk's vertex
+        let mut b = Breakable::new(sh.clone());
+        let (pieces, caps) = b.surface_parts();
+        assert!(caps.is_empty());
+        let (top, flat) = patch_meshes(&pieces, &caps);
+        assert_eq!(top.positions.len(), 6, "two triangles while whole");
+        assert!(flat.positions.is_empty(), "sides and bottom hidden while whole");
+        let k = top.positions.iter().position(|q| q[0].abs() < 1e-6 && q[2].abs() < 1e-6).expect("corner a");
+        assert!(((top.positions[k][1] as f64 + at.y) - chunk.positions[vi][1] as f64).abs() < 1e-3, "same height");
+        for c in 0..3 {
+            assert!((top.colors[k][c] - chunk.colors[vi][c]).abs() < 2e-3, "same colour {:?} {:?}", top.colors[k], chunk.colors[vi]);
+            assert!((top.normals[k][c] - chunk.normals[vi][c]).abs() < 1e-4, "same normal");
+        }
+        assert_eq!(top.uvs[k], chunk.uvs[vi], "same ground detail");
+        // dig a hole in the middle: soil inside, and you stand lower
+        let surface = crate::meshgen::drawn_height(&t, x0 + 4.0, z0 + 4.0);
+        assert!((patch_ground(&b, &at, x0 + 4.0, z0 + 4.0, surface).unwrap() - surface).abs() < 1e-9, "whole: on the surface");
+        let lp = [4.0, surface - at.y, 4.0];
+        for _ in 0..3 {
+            let g = patch_ground(&b, &at, x0 + 4.0, z0 + 4.0, surface).unwrap_or(at.y);
+            b.blow(lp[0], g - at.y, lp[2], 0.6);
+        }
+        let deep = patch_ground(&b, &at, x0 + 4.0, z0 + 4.0, surface).expect("still ground under the hole");
+        assert!(deep < surface - 1.0, "the hole is over a metre deep: {} below", surface - deep);
+        assert!(patch_ground(&b, &at, x0 + 0.5, z0 + 0.5, crate::meshgen::drawn_height(&t, x0 + 0.5, z0 + 0.5)).is_some());
+        let (pieces, caps) = b.surface_parts();
+        let (top, flat) = patch_meshes(&pieces, &caps);
+        assert!(top.positions.len() > 6 && !flat.positions.is_empty());
+        let soil = soil_colour(&t.sample(x0 + 4.0, z0 + 4.0)).map(|v| srgb_to_linear(v as f32));
+        let soily = flat.colors.iter().filter(|c| (0..3).all(|i| (c[i] - soil[i]).abs() < 0.01)).count();
+        assert!(soily * 2 > flat.colors.len(), "most of the hole's faces are soil ({soily} of {})", flat.colors.len());
+        // a ray down into the hole meets its bottom, not the old surface
+        let hit = march([x0 + 4.0, surface + 3.0, z0 + 4.0], [0.0, -1.0, 0.0], 10.0, 0.05, |q| {
+            b.stuff_near(q[0] - at.x, q[1] - at.y, q[2] - at.z, 0.03) == 1
+        })
+        .expect("hits the bottom");
+        assert!(hit.1[1] < surface - 1.0);
     }
 
     #[test]

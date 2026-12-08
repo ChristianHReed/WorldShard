@@ -288,6 +288,9 @@ pub struct Shell {
     pub hidden: bool,
     /// floats a vertex: 7 + extra
     pub stride: usize,
+    /// (an addition to the engine) the colour of the thing's inside (0..1), in place of its skin's colour a
+    /// little darker: the ground is soil under the grass. Set it before the shell is first hurt or prepared.
+    pub inside: Option<[f64; 3]>,
     sol: OnceLock<Sol>,
 }
 
@@ -364,7 +367,7 @@ pub fn shell_of(tris: &[f64], extra: usize, smin: f64, vol: Option<Vec<Stuff>>, 
             pieces.push(Arc::new(Piece::new(i as f64 * s0, j as f64 * s0, k as f64 * s0, s0, t.clone())));
         }
     }
-    Shell { base, look, pieces, smin, lo, hi, vol, hidden: hid.is_some(), stride: st, sol: OnceLock::new() }
+    Shell { base, look, pieces, smin, lo, hi, vol, hidden: hid.is_some(), stride: st, inside: None, sol: OnceLock::new() }
 }
 
 /// Work out a shell's inside now (else it is done on its first hit, which then takes a while).
@@ -504,6 +507,9 @@ fn flooded_of(shell: &Shell) -> Sol {
     }
     let mut solid = vec![0u8; total];
     let mut darker: HashMap<u8, u8> = HashMap::new();
+    let inside = shell
+        .inside
+        .map(|c| pal.colour(js_round(c[0] * 255.0) as i32, js_round(c[1] * 255.0) as i32, js_round(c[2] * 255.0) as i32));
     for k in 0..nz {
         for i in 0..nx {
             for j in 0..ny {
@@ -513,6 +519,10 @@ fn flooded_of(shell: &Shell) -> Sol {
                 }
                 solid[q] = 1;
                 if skin[q] != 0 {
+                    continue;
+                }
+                if let Some(c) = inside {
+                    col[q] = c;
                     continue;
                 }
                 // inside: the colour of the nearest skin above it (else below), a little darker

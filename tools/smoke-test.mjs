@@ -275,6 +275,21 @@ try {
     note(`break a tree: ${e.message}`);
   }
 
+  // digging: the game digs four times at a spot 3 m ahead (the page key "worldshard-dig-test")
+  try {
+    await page.evaluate(() => { window.wsDig = ""; localStorage.setItem("worldshard-dig-test", String(Date.now())); });
+    await page.waitForFunction(() => !!window.wsDig, { timeout: 120000, polling: 500 });
+    const rep = JSON.parse(await page.evaluate(() => window.wsDig));
+    await new Promise((r) => setTimeout(r, 3000));
+    await page.screenshot({ path: `${out}/39d-a-dug-hole.png` });
+    const good = rep.dug === 4 && rep.depth > 0.5;
+    if (!good) ok = false;
+    note(`dig a hole: ${good ? "ok" : "PROBLEM"} ${JSON.stringify(rep)}; screenshot 39d-a-dug-hole.png`);
+  } catch (e) {
+    ok = false;
+    note(`dig a hole: ${e.message}`);
+  }
+
   // by now the map picture has had the whole run to draw at full quality
   try {
     await page.waitForFunction(() => !!window.wsMap, { timeout: 120000, polling: 1000 });

@@ -161,46 +161,13 @@ pub fn build_chunk(t: &Terrain, key: NodeKey) -> ChunkMeshes {
             if s.h > -2.0 || s.canyon || s.water.map_or(false, |w| w > 0.0) {
                 any_land = true;
             }
-            let land = s.h > 0.0 || s.canyon;
             let (hl, hr) = (hb[(j + 1) * g + i], hb[(j + 1) * g + i + 2]);
             let (hu, hd) = (hb[j * g + i + 1], hb[(j + 2) * g + i + 1]);
-            let nrm = norm3([(hl - hr) as f32, (2.0 * cell) as f32, (hu - hd) as f32]);
-            let mut c = if land && s.glow < 0.05 { ground_grade(s.col) } else { s.col };
-            // hollows and valleys darker, crests a little lighter (soft shading)
-            if land {
-                let lap = ((hl + hr + hu + hd) / 4.0 - s.h) / (cell * 0.5);
-                let occl = lap.clamp(-1.0, 1.0) as f32;
-                c = scale3(c, 1.0 - 0.32 * occl.max(0.0) + 0.06 * (-occl).max(0.0));
-            }
-            // less of the sky reaches down into the canyon
-            if s.canyon {
-                c = scale3(c, 1.0 - 0.38 * (-s.h / 45_000.0).clamp(0.0, 1.0) as f32);
-            }
-            // steep slopes show rock; flat high ground keeps its grass or
-            // snow (the canyon walls and white cliffs have their own rock)
-            let mut steep_rock = 0.0f32;
-            if s.h > 0.0 && !s.canyon && s.rock < 0.5 {
-                // high up, rock shows through the snow on gentler slopes too
-                let high = sm(3800.0, 4800.0, s.h) as f32;
-                // the rocky North shows bare rock on gentler slopes too
-                let steep_low = if s.region == 0 && s.h > 400.0 {
-                    1.0 - sm(0.72, 0.93, nrm[1] as f64) as f32
-                } else {
-                    1.0 - sm(0.62, 0.86, nrm[1] as f64) as f32
-                };
-                let steep_high = 1.0 - sm(0.80, 0.95, nrm[1] as f64) as f32;
-                let steep = steep_low + (steep_high - steep_low) * high;
-                let rock = mix3([0.50, 0.47, 0.43], [0.46, 0.46, 0.52], high);
-                c = mix3(c, rock, steep * 0.7 * (1.0 - s.glow));
-                steep_rock = steep * 0.9;
-            } else if s.canyon || s.rock >= 0.5 {
-                steep_rock = 1.0 - sm(0.55, 0.85, nrm[1] as f64) as f32;
-            }
+            let (nrm, col, uv) = ground_look(s, hl, hr, hu, hd, cell);
             m.positions.push(local(i, j));
             m.normals.push(nrm);
-            m.colors.push(lin3(c));
-            // (the shader draws the canyon's beds of rock where x is below 0)
-            m.uvs.push([if s.canyon { -1.0 } else { s.sand }, s.rock.max(steep_rock)]);
+            m.colors.push(col);
+            m.uvs.push(uv);
         }
     }
     for j in 0..n {
@@ -303,10 +270,56 @@ pub fn build_chunk(t: &Terrain, key: NodeKey) -> ChunkMeshes {
     out
 }
 
+/// A terrain vertex's look, as the chunks draw it: its normal, colour (linear, alpha 1) and the ground
+/// detail the terrain shader reads from its uv (sand, rock; x below 0 for the canyon's rock beds), from its
+/// sample and the heights one cell to each side (left, right, up, down). Dug ground uses it too.
+pub fn ground_look(s: &Sample, hl: f64, hr: f64, hu: f64, hd: f64, cell: f64) -> ([f32; 3], [f32; 4], [f32; 2]) {
+    let land = s.h > 0.0 || s.canyon;
+    let nrm = norm3([(hl - hr) as f32, (2.0 * cell) as f32, (hu - hd) as f32]);
+    let mut c = if land && s.glow < 0.05 { ground_grade(s.col) } else { s.col };
+    // hollows and valleys darker, crests a little lighter (soft shading)
+    if land {
+        let lap = ((hl + hr + hu + hd) / 4.0 - s.h) / (cell * 0.5);
+        let occl = lap.clamp(-1.0, 1.0) as f32;
+        c = scale3(c, 1.0 - 0.32 * occl.max(0.0) + 0.06 * (-occl).max(0.0));
+    }
+    // less of the sky reaches down into the canyon
+    if s.canyon {
+        c = scale3(c, 1.0 - 0.38 * (-s.h / 45_000.0).clamp(0.0, 1.0) as f32);
+    }
+    // steep slopes show rock; flat high ground keeps its grass or
+    // snow (the canyon walls and white cliffs have their own rock)
+    let mut steep_rock = 0.0f32;
+    if s.h > 0.0 && !s.canyon && s.rock < 0.5 {
+        // high up, rock shows through the snow on gentler slopes too
+        let high = sm(3800.0, 4800.0, s.h) as f32;
+        // the rocky North shows bare rock on gentler slopes too
+        let steep_low = if s.region == 0 && s.h > 400.0 {
+            1.0 - sm(0.72, 0.93, nrm[1] as f64) as f32
+        } else {
+            1.0 - sm(0.62, 0.86, nrm[1] as f64) as f32
+        };
+        let steep_high = 1.0 - sm(0.80, 0.95, nrm[1] as f64) as f32;
+        let steep = steep_low + (steep_high - steep_low) * high;
+        let rock = mix3([0.50, 0.47, 0.43], [0.46, 0.46, 0.52], high);
+        c = mix3(c, rock, steep * 0.7 * (1.0 - s.glow));
+        steep_rock = steep * 0.9;
+    } else if s.canyon || s.rock >= 0.5 {
+        steep_rock = 1.0 - sm(0.55, 0.85, nrm[1] as f64) as f32;
+    }
+    // (the shader draws the canyon's beds of rock where x is below 0)
+    (nrm, lin3(c), [if s.canyon { -1.0 } else { s.sand }, s.rock.max(steep_rock)])
+}
+
+/// The side of the finest terrain cells (the triangles the ground is drawn with near the player).
+pub fn finest_cell() -> f64 {
+    crate::lod::ROOT_SIZE / (1u64 << crate::lod::MAX_LEVEL) as f64 / CHUNK_N as f64
+}
+
 /// The ground height exactly as the finest terrain chunks draw it
 /// (8 m triangles), so the player stands on the visible surface.
 pub fn drawn_height(t: &Terrain, x: f64, z: f64) -> f64 {
-    let cell = crate::lod::ROOT_SIZE / (1u64 << crate::lod::MAX_LEVEL) as f64 / CHUNK_N as f64;
+    let cell = finest_cell();
     let o = -crate::lod::ROOT_SIZE / 2.0;
     let (gx, gz) = ((x - o) / cell, (z - o) / cell);
     let (i, j) = (gx.floor(), gz.floor());
