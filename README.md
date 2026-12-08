@@ -15,12 +15,16 @@ from `main`). Each open pull request has a test build at
 
 ## Scale
 
-- **Island:** the land area of Australia (about 7.7 million km²), so about 3,100 km across.
+The world was scaled down by half on 2026-12-08 (#21): every distance and height
+halved, while trees, plants, houses, the player and the bridge deck's width keep
+their real size.
+
+- **Island:** a quarter of Australia's land area (about 1.9 million km²), so about 1,560 km across.
 - **Rim Sea:** three island widths of water from the shore to the Cloudwall.
-- **Peaks:** 25 times their real heights, so they tower over the island and can be seen from anywhere on it: Mount Everest 221,225 m (a steep spire on a body about 1,100 km across), Mount St. Helens 63,725 m (crater open to the north).
-- **The giants' range:** six peaks of 154–199 km around Everest and four of 41–54 km around St. Helens, joined by ridges, with lesser mountains below.
+- **Peaks:** 12.5 times their real heights, so they tower over the island and can be seen from anywhere on it: Mount Everest 110,612 m (a steep spire on a body about 550 km across), Mount St. Helens 31,862 m (crater open to the north).
+- **The giants' range:** six peaks of 77–100 km around Everest and four of 20–27 km around St. Helens, joined by ridges, with lesser mountains below.
 - **Shadows:** sun shadows near the player (trees, rocks, hills), the giants' shadows across the land, and soft shading in hollows.
-- **Sky:** drifting clouds (puffy low clouds and high streaks), the sun's glow, the moon and stars at night. The Cloudwall towers about 700 km high at the edge of the Rim Sea, so it shows above the horizon.
+- **Sky:** drifting clouds (puffy low clouds and high streaks), the sun's glow, the moon and stars at night. The Cloudwall towers about 350 km high at the edge of the Rim Sea, so it shows above the horizon.
 - **Biomes:** each region has its own ground colours, plants, rocks and air: mist in the South forest and Northwest swamp (thickest in the morning), dust over the Northeast desert, clear air in the North and Southwest.
 - **Map and fast travel:** the Map button (or M) shows the island; travel to a named place or tap any spot.
 - **Settings:** sliders for land view distance, land detail, trees and rocks, grass and plants, and shadows.
@@ -47,7 +51,8 @@ Full world design: [docs/map-and-world.md](docs/map-and-world.md). Game concept:
 
 | Path | What it is |
 |---|---|
-| `src/worldgen/` | **Rust** world generator, no dependencies. `island.rs` is the design-map recipe (shape, regions, colours); `terrain.rs` samples the full-size world anywhere in metres, with real peak heights and ground-level detail. |
+| `src/worldgen/` | **Rust** world generator, no dependencies. `island.rs` is the design-map recipe (shape, regions, colours); `terrain.rs` samples the generator's full-size world anywhere in metres, with ground-level detail. |
+| `src/world.rs` | The world the game uses: the generator's world at half size (looked up at twice the distance, heights halved), with scaled copies of the bridge, city and landmarks. |
 | `src/lod.rs` | Level of detail: a quadtree of terrain chunks, 256 m near the camera and coarser further out. |
 | `src/meshgen.rs` | Mesh data any renderer can upload: terrain chunks (with skirts, water and lava), trees / bushes / rocks / mine entrances in 64 m cells, small plants and grass in 32 m cells, the Cloudwall and the sky dome. |
 | `src/worldgen/features.rs`, `borders.rs`, `src/city.rs`, `src/bridge.rs`, `src/landmarks.rs` | Placed landforms and landmarks, the region borders (the Great Canyon and the rivers), and the Bridge City. |
@@ -57,7 +62,7 @@ Full world design: [docs/map-and-world.md](docs/map-and-world.md). Game concept:
 | `src/save.rs` | The save format (read and write), no dependencies. |
 | `game/` | **The game** in [Bevy](https://bevyengine.org) 0.20: draws the world, walking / running / swimming / jumping, mouse and touch controls, day/night, region banners, compass, map and fast travel, settings, breaking and digging (`game/src/breaking.rs`), autosave and the problem log. `game/web/index.html` is its web page; it picks WebGL 2 or WebGPU. |
 | `.github/workflows/web.yml` | Builds the game for the web (WebAssembly) on every push, checks WebGPU and runs the long smoke test in headless Chrome; `pages.yml` publishes `main` and each pull request's test build; `desktop.yml` builds Windows and Linux (and Mac for `main`). |
-| `src/bin/mapgen.rs` | Checks the full-size world (peak heights, chunk counts) and writes a shaded preview (`world_preview.ppm`, 4 km per pixel) and a 16-bit heightmap (`world_height16.pgm`, value − 10,000 = metres). |
+| `src/bin/mapgen.rs` | Checks the world (peak heights, chunk counts) and writes a shaded preview (`world_preview.ppm`, 2 km per pixel) and a 16-bit heightmap (`world_height16.pgm`, value − 10,000 = metres). |
 | `web-prototype/index.html` | The first playable version: a single-page WebGL 2 web app at the old small scale (served at `/prototype/`). Kept as a record; the Rust game replaced it. |
 | `tools/island-map.html` | The illustrated top-down design map (canvas shaded relief) built from the same generator. |
 | `docs/` | World design, game concept, roadmap, a map of the code, free asset sources, prototype notes (the same as the claude.ai project's docs). |
@@ -93,15 +98,16 @@ open web-prototype/index.html
 Saves are small JSON files the player keeps wherever they like — for example
 Google Drive, without any connector or API: the game offers the file through
 the device's save / share menu, and loads it back through the file picker.
-Format (v2):
+Format (v3):
 
 ```json
-{"game":"WorldShard","v":2,"fly":false,"y":0,"x":-905737,"z":522928,"yaw":1.05,"pitch":-0.05,"hours":9,"day":1,"visited":["Southwest"],"playSec":0,"savedAt":0,"edits":[]}
+{"game":"WorldShard","v":3,"fly":false,"y":0,"x":-452869,"z":261464,"yaw":1.05,"pitch":-0.05,"hours":9,"day":1,"visited":["Southwest"],"playSec":0,"savedAt":0,"inv":[0,0,0],"edits":[]}
 ```
 
 `edits` lists every blow that broke or dug something, so the world can be put
-back as it was. Older v1 saves (from the small first world) are moved to the
-same spot on the full-size island.
+back as it was; `inv` is what was gathered (wood, stone and soil, in litres).
+Older saves (v1 from the small first world, v2 from the full-size island) open
+at the same spot on the half-size island, without their breakage.
 
 The game saves itself in the browser as you play (a few seconds after you
 move, and when you reach a new region). **Save file** on the game page hands
@@ -116,12 +122,12 @@ The plan, phase by phase, and every design decision so far: [docs/roadmap.md](do
 - [x] Web prototype you can walk around
 - [x] World generator ported to Rust (verified identical to the JS version)
 - [x] Rust game in Bevy, built for the web with WebAssembly by GitHub Actions
-- [x] Full-size world (Australia-sized island), streamed terrain, fly-through mode
+- [x] Full-size world (Australia-sized island), streamed terrain, fly-through mode; scaled down by half on 2026-12-08 (#21)
 - [x] Real trees, bushes, rocks and small plants near the player (Quaternius Stylized Nature MegaKit, CC0; see [CREDITS.md](CREDITS.md))
 - [x] Region borders, the Great Canyon and the Bridge City, landmarks, shadows, sky and clouds
 - [x] Phase 0: problem log, test builds per pull request, one-hour days, Home Screen app, desktop builds, WebGPU, Bevy 0.20
 - [x] Breaking and digging with the voxel engine (smooth until broken), saved
-- [ ] In review: tiled loading (#17), voxel water with waves, rivers and lava (#18), gathering, tools and toppling (#19)
+- [ ] In review: tiled loading (#17), voxel water with waves, rivers and lava (#18), gathering, tools and toppling (#19), the half-size world (#21)
 - [ ] Phase 1: your character and survival
 - [ ] Breath of the Wild look: soft two-tone lighting, wind, painted textures
 - [ ] Native inhabitants, items and player-built content

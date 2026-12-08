@@ -9,7 +9,7 @@
 
 ## Scale
 - 1 map pixel = 4 m. Island is ~2.9 km across; walking 5.5 m/s, running 13 m/s. Tallest peak ~580 m.
-- Much smaller than the design target. The Rust game is full size (an Australia-sized island, peaks 25 times their real heights).
+- Much smaller than the design target. The Rust game is design size: since 2026-12-08 (#21) half the first full size, an island about 1,560 km across with peaks 12.5 times their real heights.
 
 ## What's in each region (placeholder art)
 | Region | In the prototype |

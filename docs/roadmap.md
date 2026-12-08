@@ -5,7 +5,7 @@ The living roadmap is the doc **WorldShard Roadmap**: https://claude.ai/artifact
 Made 2026-11-23. Each phase ends with something playable on the iPad. Design questions are asked at the start of each phase, and anything I choose myself is marked "first pass".
 
 - **Live game** (from `main`): https://christianhreed.github.io/WorldShard/
-- **Test builds** (open pull requests, each with its own save): https://christianhreed.github.io/WorldShard/pr/17/ (tiled loading), …/pr/18/ (plus voxel water), …/pr/19/ (plus gathering; the newest, with all three)
+- **Test builds** (open pull requests, each with its own save): https://christianhreed.github.io/WorldShard/pr/17/ (tiled loading), …/pr/18/ (plus voxel water), …/pr/19/ (plus gathering), …/pr/21/ (plus the half-size world; the newest, with all four)
 
 ## Decisions (2026-11-23)
 - Phase order: keep it as below.
@@ -45,6 +45,14 @@ The designer asked for water that behaves as in the voxel engine (flowing, filli
   - What the player can't see isn't loaded.
   - Mountains and clouds still show in the distance, usually as simple shapes.
 - **Order:** tiled loading first, then the water, then gathering, tools and toppling.
+
+## Decisions (2026-12-08): half-size world
+The designer asked to scale the whole world down by half. Answers:
+- **Width:** half: the island about 1,560 km across; the Rim Sea and the Cloudwall shrink with it.
+- **Heights:** halved too: Everest 110.6 km, St. Helens 31.9 km, the canyon about 22 km deep.
+- **Landmarks:** halved with the land: the bridge deck 9 km long with about half the houses, the Needles 190 m, waterfalls 25 m, rivers half as wide. Trees, houses and the player keep their real size.
+- **Saves:** same place, breakage reset: an older save opens at the matching spot; its edits are dropped.
+- **When:** on top of #19, as one more stacked pull request (#21).
 
 ## Phases
 | # | Phase | Playable at the end |
@@ -90,7 +98,7 @@ Running alongside every phase: speed on the iPad, engine and graphics, versioned
 - what is broken and dug is saved (the save's `edits`) and put back when you return
 - cut faces take the model's colours (fix for black faces on textured trees)
 
-**In review (2026-12-08), three draft PRs stacked in the decided order:**
+**In review (2026-12-08), four draft PRs stacked in the decided order:**
 1. **Tiled loading (PR #17), first pass**
    - What to load is worked out again only when the player crosses into another 256 m tile, turns or climbs past a step.
    - Land behind the player or hidden behind hills (a horizon) is drawn coarser, never left out.
@@ -112,5 +120,10 @@ Running alongside every phase: speed on the iPad, engine and graphics, versioned
    - The player starts with an axe, pick and shovel. The Tool button (or T) switches; the right tool is full strength, another tool 0.8, hands 0.6.
    - Grass and small plants go where the ground is dug.
    - A tree whose foot is dug out topples (edit kind 3).
+4. **Half-size world (PR #21)**
+   - `src/world.rs` looks the unchanged generator up at twice the distance and halves the heights, so the shapes stay exactly the same; the bridge, city and landmarks are scaled copies, and everything in the game uses it.
+   - Thresholds tied to heights and distances scale with it (tree line, snow, the Cloudwall, map contours, view distances, peak detail, the canyon's rock beds, the great arch).
+   - Saves become v3; older saves open at the same spot without their breakage, keeping what was gathered.
+   - First pass: haze twice as thick and half as high, so far land fades the same way at half the distance; flying speeds, the clouds overhead and the loading tiles stay as they were.
 
 **Known:** start-up with WebGPU is slow (20–30 s); the tiled loading should help (to measure on the iPhone).
