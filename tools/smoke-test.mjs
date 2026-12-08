@@ -277,7 +277,9 @@ try {
   // breaking a tree with the voxel engine: back in the South's dark forest, the game faces the nearest tree
   // and strikes its trunk until it falls (the page key "worldshard-break-test" asks for it)
   try {
-    const v = half({ x: -126106, z: 897290, yaw: 0.0, pitch: 0.0, hours: 13 });
+    // (1.2 km north of the South clearing on the full-size map: on the half-size island the clearing has only one
+    // tree near, and the gathering test needs another)
+    const v = half({ x: -126106, z: 898490, yaw: 0.0, pitch: 0.0, hours: 13 });
     const req = `${Date.now()};${v.x};${v.z};${v.yaw};${v.pitch};${v.hours};0;0`;
     await page.evaluate((r) => localStorage.setItem("worldshard-travel", r), req);
     await page.waitForFunction((x, z) => {
