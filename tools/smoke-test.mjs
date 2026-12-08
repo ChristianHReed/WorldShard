@@ -249,6 +249,47 @@ try {
     }
   }
 
+  // breaking a tree with the voxel engine: back in the South's dark forest, the game faces the nearest tree
+  // and strikes its trunk until it falls (the page key "worldshard-break-test" asks for it)
+  try {
+    const v = { x: -126106, z: 897290, yaw: 0.0, pitch: 0.0, hours: 13 };
+    const req = `${Date.now()};${v.x};${v.z};${v.yaw};${v.pitch};${v.hours};0;0`;
+    await page.evaluate((r) => localStorage.setItem("worldshard-travel", r), req);
+    await page.waitForFunction((x, z) => {
+      const p = (window.wsPlayer || "").split(",").map(Number);
+      return Math.abs(p[0] - x) < 60 && Math.abs(p[1] - z) < 60;
+    }, { timeout: 180000, polling: 500 }, v.x, v.z);
+    await new Promise((r) => setTimeout(r, 14000));
+    await page.evaluate(() => { window.wsBreak = ""; localStorage.setItem("worldshard-break-test", String(Date.now())); });
+    await page.waitForFunction(() => !!window.wsBreak, { timeout: 180000, polling: 500 });
+    const rep = JSON.parse(await page.evaluate(() => window.wsBreak));
+    await new Promise((r) => setTimeout(r, 1200));
+    await page.screenshot({ path: `${out}/39b-break-a-tree.png` });
+    await new Promise((r) => setTimeout(r, 5000));
+    await page.screenshot({ path: `${out}/39c-the-tree-fell.png` });
+    const good = rep.tree && rep.hit && rep.fell > 0;
+    if (!good) ok = false;
+    note(`break a tree: ${good ? "ok" : "PROBLEM"} ${JSON.stringify(rep)}; screenshots 39b-break-a-tree.png, 39c-the-tree-fell.png`);
+  } catch (e) {
+    ok = false;
+    note(`break a tree: ${e.message}`);
+  }
+
+  // digging: the game digs four times at a spot 3 m ahead (the page key "worldshard-dig-test")
+  try {
+    await page.evaluate(() => { window.wsDig = ""; localStorage.setItem("worldshard-dig-test", String(Date.now())); });
+    await page.waitForFunction(() => !!window.wsDig, { timeout: 120000, polling: 500 });
+    const rep = JSON.parse(await page.evaluate(() => window.wsDig));
+    await new Promise((r) => setTimeout(r, 3000));
+    await page.screenshot({ path: `${out}/39d-a-dug-hole.png` });
+    const good = rep.dug === 4 && rep.depth > 0.5;
+    if (!good) ok = false;
+    note(`dig a hole: ${good ? "ok" : "PROBLEM"} ${JSON.stringify(rep)}; screenshot 39d-a-dug-hole.png`);
+  } catch (e) {
+    ok = false;
+    note(`dig a hole: ${e.message}`);
+  }
+
   // by now the map picture has had the whole run to draw at full quality
   try {
     await page.waitForFunction(() => !!window.wsMap, { timeout: 120000, polling: 1000 });
