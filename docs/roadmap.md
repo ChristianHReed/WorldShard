@@ -5,7 +5,7 @@ The living roadmap is the doc **WorldShard Roadmap**: https://claude.ai/artifact
 Made 2026-11-23. Each phase ends with something playable on the iPad. Design questions are asked at the start of each phase, and anything I choose myself is marked "first pass".
 
 - **Live game** (from `main`): https://christianhreed.github.io/WorldShard/
-- **Test builds** (open pull requests, each with its own save): https://christianhreed.github.io/WorldShard/pr/17/ (tiled loading), …/pr/18/ (plus voxel water), …/pr/19/ (plus gathering), …/pr/21/ (plus the half-size world; the newest, with all four)
+- **Test builds:** each open pull request gets its own copy at https://christianhreed.github.io/WorldShard/pr/<number>/, with its own save (none open right now)
 
 ## Decisions (2026-11-23)
 - Phase order: keep it as below.
@@ -98,7 +98,7 @@ Running alongside every phase: speed on the iPad, engine and graphics, versioned
 - what is broken and dug is saved (the save's `edits`) and put back when you return
 - cut faces take the model's colours (fix for black faces on textured trees)
 
-**In review (2026-12-08), four draft PRs stacked in the decided order:**
+**Live (merged 2026-12-08, in the decided order), with the docs (#20) and the old JavaScript prototype removed (#22):**
 1. **Tiled loading (PR #17), first pass**
    - What to load is worked out again only when the player crosses into another 256 m tile, turns or climbs past a step.
    - Land behind the player or hidden behind hills (a horizon) is drawn coarser, never left out.
@@ -126,4 +126,6 @@ Running alongside every phase: speed on the iPad, engine and graphics, versioned
    - Saves become v3; older saves open at the same spot without their breakage, keeping what was gathered.
    - First pass: haze twice as thick and half as high, so far land fades the same way at half the distance; flying speeds, the clouds overhead and the loading tiles stay as they were.
 
-**Known:** start-up with WebGPU is slow (20–30 s); the tiled loading should help (to measure on the iPhone).
+**Known:**
+- Start-up with WebGPU is slow (20–30 s); the tiled loading should help (to measure on the iPhone).
+- In one test a pine took more than ten blows of the axe without falling.

@@ -35,20 +35,20 @@ The code lives in the GitHub repo **ChristianHReed/WorldShard** (https://github.
 | `.github/workflows/pages.yml` | Publishes `main` as the live game and each open pull request's newest build as its preview. |
 | `.github/workflows/desktop.yml` | Windows and Linux builds of the game (the Mac build runs for `main` only). |
 
-## In review (test builds, not live yet)
+## Added on 2026-12-08 (live)
 
-Four draft pull requests, each built on the one before:
+Four pull requests, merged together:
 
-| PR | Test build | What it adds |
-|---|---|---|
-| #17 Tiled loading | `/pr/17/` | `src/tiles.rs`: the world in 256 m tiles; what to load is worked out again only on crossing a tile, turning or climbing; land behind the player or hidden behind hills (a horizon) is drawn coarser; what is in view loads first and the loading screen lifts once it is built; far land as simpler shapes. `examples/loadbench.rs` measures it. |
-| #18 Voxel water | `/pr/18/` | `src/voxel/water.rs` (the engine's farm-demo water, ported exactly; `tools/water-golden.mjs`), `src/fluid.rs` (a zone of 0.5 m cells round the player: edges held at the water's level, rivers, slow lava that hardens to rock in water, a wave field) and `game/src/water.rs` (draws what moved as voxels, the waves' surface, the farm demo's water look in `haze.wesl`). |
-| #19 Gathering, tools and toppling | `/pr/19/` | Pieces picked up by walking over them (wood, stone, soil, in litres, saved as `inv`); hands, axe, pick and shovel (the Tool button or T); grass and small plants go where you dig; trees whose foot is dug out topple. |
-| #21 Half-size world | `/pr/21/` (has all four) | `src/world.rs`: the world the game uses is the generator's at half size (looked up at twice the distance, heights halved; scaled copies of the bridge, city and landmarks), and everything uses it. Thresholds tied to heights and distances scale with it. Saves become v3; older saves open at the same spot without their breakage. The world numbers below are this PR's. |
+| PR | What it added |
+|---|---|
+| #17 Tiled loading | `src/tiles.rs`: the world in 256 m tiles; what to load is worked out again only on crossing a tile, turning or climbing; land behind the player or hidden behind hills (a horizon) is drawn coarser; what is in view loads first and the loading screen lifts once it is built; far land as simpler shapes. `examples/loadbench.rs` measures it. |
+| #18 Voxel water | `src/voxel/water.rs` (the engine's farm-demo water, ported exactly; `tools/water-golden.mjs`), `src/fluid.rs` (a zone of 0.5 m cells round the player: edges, and sea, lake and river ground that has been dug, held at the water's level; rivers; slow lava that hardens to rock in water; a wave field) and `game/src/water.rs` (draws what moved as voxels, the waves' surface, the farm demo's water look in `haze.wesl`). |
+| #19 Gathering, tools and toppling | Pieces picked up by walking over them (wood, stone, soil, in litres, saved as `inv`); hands, axe, pick and shovel (the Tool button or T); grass and small plants go where you dig; trees whose foot is dug out topple. Water and flying pieces keep their pace when frames are slow. |
+| #21 Half-size world | `src/world.rs`: the world the game uses is the generator's at half size (looked up at twice the distance, heights halved; scaled copies of the bridge, city and landmarks), and everything uses it. Thresholds tied to heights and distances scale with it. Saves become v3; older saves open at the same spot without their breakage. |
 
 ## World numbers
 
-The whole world was scaled down by half on 2026-12-08 (#21; `main` is full size until that is merged). Trees, plants, houses, the ruined fort, the player and the bridge deck's width keep their real size.
+The whole world was scaled down by half on 2026-12-08 (#21). Trees, plants, houses, the ruined fort, the player and the bridge deck's width keep their real size.
 
 - **Island:** a quarter of Australia's land area, about 1.9 million km². One design-map pixel is 2,254 m, so the island is about 1,560 km across.
 - **Rim Sea:** three island widths of water from the shore. The Cloudwall is 5,470 km from the centre, with an invisible barrier 20 km before it.
@@ -75,7 +75,7 @@ The game saves itself in the browser as you play. **Save file** gives you that s
 {"game":"WorldShard","v":3,"fly":false,"y":0,"x":-452869,"z":261464,"yaw":1.05,"pitch":-0.05,"hours":9,"day":1,"visited":["Southwest"],"playSec":0,"savedAt":0,"inv":[0,0,0],"edits":[]}
 ```
 
-`edits` lists every blow that broke or dug something, eight numbers each: kind (0 a thing, 1 the ground, 2 lava hardened to rock, 3 a tree that toppled), its cell or patch (two numbers), which thing in the cell, where the blow landed (three numbers, to the millimetre) and its size. `inv` is what was gathered (wood, stone and soil, in litres). Version 3 is the half-size world (#21): a v2 save (on `main` now) opens at the same spot on the half-size island, without its breakage; v1 saves from the first small world are moved the same way.
+`edits` lists every blow that broke or dug something, eight numbers each: kind (0 a thing, 1 the ground, 2 lava hardened to rock, 3 a tree that toppled), its cell or patch (two numbers), which thing in the cell, where the blow landed (three numbers, to the millimetre) and its size. `inv` is what was gathered (wood, stone and soil, in litres). Version 3 is the half-size world (#21): a v2 save (from before 2026-12-08) opens at the same spot on the half-size island, without its breakage; v1 saves from the first small world are moved the same way.
 
 ## Web download
 
