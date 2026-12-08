@@ -268,6 +268,8 @@ struct SaveState {
     since_save: f32,
     last: [f64; 3],
     last_visited: usize,
+    /// edits (things broken, ground dug) in the last save
+    last_edits: usize,
     status: String,
 }
 
@@ -631,6 +633,7 @@ fn setup(
         fly_speed: 1,
     };
     let mut status = "New game".to_string();
+    let mut edits = Vec::new();
     let mut fly_y = None;
     let mut saved_y = f64::INFINITY;
     if let Some(save) = storage_get().and_then(|s| SaveData::from_json(&s)) {
@@ -647,6 +650,7 @@ fn setup(
         if save.fly {
             fly_y = Some(save.y);
         }
+        edits = save.edits;
         status = "Save loaded".to_string();
     }
     let ground = meshgen::ground_under(&world, player.x, player.z, fly_y.unwrap_or(saved_y));
@@ -788,8 +792,11 @@ fn setup(
         since_save: 0.0,
         last: [player.x, player.y, player.z],
         last_visited: player.visited.len(),
+        last_edits: edits.len(),
         status,
     });
+    // what was broken and dug, put back as the player comes near it (see breaking.rs)
+    commands.insert_resource(Breakage::with_edits(edits));
     commands.insert_resource(player);
     commands.insert_resource(Kinds(PropKinds::build()));
     commands.insert_resource(empty_model_assets());
@@ -1956,12 +1963,17 @@ fn update_hud(
 /// Saves to the browser a few seconds after the player moves, straight away
 /// on reaching a new place, and every 30 s while playing. The page's
 /// "Save file" button turns this into a file the player can keep in Drive.
-fn autosave(time: Res<Time>, pl: Res<Player>, mut save: ResMut<SaveState>) {
+fn autosave(time: Res<Time>, pl: Res<Player>, bk: Res<Breakage>, mut save: ResMut<SaveState>) {
     let dt = time.delta_secs();
     save.since_save += dt;
     let moved = ((pl.x - save.last[0]).powi(2) + (pl.y - save.last[1]).powi(2) + (pl.z - save.last[2]).powi(2)).sqrt();
     if moved > 2.0 {
         save.dirty = true;
+    }
+    // something broken or dug: save soon
+    if bk.edits().len() != save.last_edits {
+        save.dirty = true;
+        save.since_change = save.since_change.max(3.0);
     }
     if save.dirty {
         save.since_change += dt;
@@ -1982,6 +1994,7 @@ fn autosave(time: Res<Time>, pl: Res<Player>, mut save: ResMut<SaveState>) {
         saved_at: now_ms(),
         fly: pl.fly,
         y: pl.y,
+        edits: bk.edits().to_vec(),
     };
     save.status = if storage_set(&data.to_json()) {
         format!("Saved - Day {} {}", pl.day, clock_text(pl.hours))
@@ -1993,6 +2006,7 @@ fn autosave(time: Res<Time>, pl: Res<Player>, mut save: ResMut<SaveState>) {
     save.since_save = 0.0;
     save.last = [pl.x, pl.y, pl.z];
     save.last_visited = pl.visited.len();
+    save.last_edits = bk.edits().len();
 }
 
 /// Writes the game's memory use to the browser console now and then

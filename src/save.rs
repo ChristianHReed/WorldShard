@@ -5,7 +5,36 @@
 //! `{"game":"WorldShard","v":1,"x":..,"z":..,"yaw":..,"pitch":..,"hours":..,
 //!   "day":..,"visited":["Southwest",..],"playSec":..,"savedAt":..}`
 //!
+//! Since the voxel engine came in it may also hold `"edits":[..]`: every blow that broke or dug something,
+//! eight numbers each (see [`Edit`]), so the world is put back the same way when the save is opened. Older
+//! builds ignore the field.
+//!
 //! Hand-written (no serde) so the library stays dependency-free.
+
+/// One blow that broke something or dug the ground: which thing, the middle of the ball knocked out (in the
+/// thing's own space, to the millimetre) and its radius. Replaying a thing's blows in order rebuilds exactly
+/// what it looked like (the engine is deterministic).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Edit {
+    /// 0: a tree, rock, bush or house (a = its cell's i, b = j, c = which thing in the cell);
+    /// 1: a patch of ground (a = patch i, b = j, c = 0)
+    pub kind: u8,
+    pub a: i64,
+    pub b: i64,
+    pub c: i64,
+    pub p: [f64; 3],
+    pub r: f64,
+}
+
+impl Edit {
+    /// To the millimetre, as saved (blows are made this way too, so a replay matches).
+    pub fn snap(v: f64) -> f64 {
+        (v * 1000.0).round() / 1000.0
+    }
+}
+
+/// Edits kept at most (a few megabytes of save at worst).
+pub const MAX_EDITS: usize = 50_000;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SaveData {
@@ -24,6 +53,8 @@ pub struct SaveData {
     /// Fly-through mode (testing) and the height flown at.
     pub fly: bool,
     pub y: f64,
+    /// What has been broken and dug, in order.
+    pub edits: Vec<Edit>,
 }
 
 /// Browser-storage key shared with the web prototype.
@@ -45,8 +76,18 @@ fn esc(s: &str) -> String {
 impl SaveData {
     pub fn to_json(&self) -> String {
         let visited: Vec<String> = self.visited.iter().map(|v| format!("\"{}\"", esc(v))).collect();
+        let num = |v: f64| {
+            let t = format!("{:.3}", Edit::snap(v));
+            let t = t.trim_end_matches('0').trim_end_matches('.');
+            if t == "-0" { "0".to_string() } else { t.to_string() }
+        };
+        let edits: Vec<String> = self
+            .edits
+            .iter()
+            .map(|e| format!("{},{},{},{},{},{},{},{}", e.kind, e.a, e.b, e.c, num(e.p[0]), num(e.p[1]), num(e.p[2]), num(e.r)))
+            .collect();
         format!(
-            "{{\"game\":\"WorldShard\",\"v\":2,\"fly\":{},\"y\":{:.1},\"x\":{:.2},\"z\":{:.2},\"yaw\":{:.4},\"pitch\":{:.4},\"hours\":{:.3},\"day\":{},\"visited\":[{}],\"playSec\":{:.0},\"savedAt\":{:.0}}}",
+            "{{\"game\":\"WorldShard\",\"v\":2,\"fly\":{},\"y\":{:.1},\"x\":{:.2},\"z\":{:.2},\"yaw\":{:.4},\"pitch\":{:.4},\"hours\":{:.3},\"day\":{},\"visited\":[{}],\"playSec\":{:.0},\"savedAt\":{:.0},\"edits\":[{}]}}",
             self.fly,
             if self.fly { self.y } else { 0.0 },
             self.x,
@@ -57,7 +98,8 @@ impl SaveData {
             self.day,
             visited.join(","),
             self.play_sec,
-            self.saved_at
+            self.saved_at,
+            edits.join(",")
         )
     }
 
@@ -99,6 +141,12 @@ impl SaveData {
             saved_at: number_field(s, "savedAt").unwrap_or(0.0),
             fly: s.contains("\"fly\":true"),
             y: number_field(s, "y").filter(|y| y.is_finite()).unwrap_or(0.0),
+            edits: number_array(s, "edits")
+                .chunks_exact(8)
+                .filter(|e| e.iter().all(|v| v.is_finite()) && (e[0] == 0.0 || e[0] == 1.0) && e[7] > 0.0 && e[7] < 10.0)
+                .take(MAX_EDITS)
+                .map(|e| Edit { kind: e[0] as u8, a: e[1] as i64, b: e[2] as i64, c: e[3] as i64, p: [e[4], e[5], e[6]], r: e[7] })
+                .collect(),
         })
     }
 }
@@ -165,6 +213,25 @@ fn string_field(s: &str, key: &str) -> Option<String> {
     read_string(&s[i..]).map(|(v, _)| v)
 }
 
+/// A flat array of numbers (`"key":[1,2.5,-3]`); stops at anything else.
+fn number_array(s: &str, key: &str) -> Vec<f64> {
+    let mut out = Vec::new();
+    let Some(i) = value_start(s, key) else { return out };
+    let Some(rest) = s[i..].strip_prefix('[') else { return out };
+    let Some(end) = rest.find(']') else { return out };
+    for part in rest[..end].split(',') {
+        let p = part.trim();
+        if p.is_empty() {
+            continue;
+        }
+        match p.parse::<f64>() {
+            Ok(v) => out.push(v),
+            Err(_) => break,
+        }
+    }
+    out
+}
+
 fn string_array(s: &str, key: &str) -> Vec<String> {
     let mut out = Vec::new();
     let Some(i) = value_start(s, key) else { return out };
@@ -209,6 +276,10 @@ mod tests {
             saved_at: 1_763_400_000_000.0,
             fly: true,
             y: 3200.5,
+            edits: vec![
+                Edit { kind: 0, a: -4512, b: 13001, c: 7, p: [0.123_4, 1.000_6, -0.5], r: 0.35 },
+                Edit { kind: 1, a: 210_000, b: -98_765, c: 0, p: [4.0, 2.9994, 3.2], r: 0.45 },
+            ],
         }
     }
 
@@ -220,6 +291,14 @@ mod tests {
         assert_eq!(back.visited, s.visited);
         assert!((back.x - s.x).abs() < 0.01 && (back.hours - 13.5).abs() < 0.001);
         assert!(back.fly && (back.y - 3200.5).abs() < 0.1);
+        // edits come back to the millimetre, in order
+        assert_eq!(back.edits.len(), 2);
+        assert_eq!(back.edits[0], Edit { kind: 0, a: -4512, b: 13001, c: 7, p: [0.123, 1.001, -0.5], r: 0.35 });
+        assert_eq!(back.edits[1], Edit { kind: 1, a: 210_000, b: -98_765, c: 0, p: [4.0, 2.999, 3.2], r: 0.45 });
+        assert!(s.to_json().contains("\"edits\":[0,-4512,13001,7,0.123,1.001,-0.5,0.35,1,210000,-98765,0,4,2.999,3.2,0.45]"));
+        // a save without edits (older builds) reads as none
+        let old = r#"{"game":"WorldShard","v":2,"x":1,"z":2,"visited":[]}"#;
+        assert!(SaveData::from_json(old).unwrap().edits.is_empty());
     }
 
     #[test]

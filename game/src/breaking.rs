@@ -8,6 +8,9 @@
 //! under its grass, and you can walk down into the hole. (First pass: broken things mend once you leave the
 //! area, and nothing is gathered yet; gathering comes in its own phase.)
 //!
+//! Every blow is kept as an edit (to the millimetre) and saved; things and patches near the player are put
+//! back the same way from their edits when they come back into view, and after a reload.
+//!
 //! The engine work (shells, picking, the meshes to draw) is in the `worldshard` library (`breakage` and
 //! `voxel`), where it is tested; this module only connects it to the game.
 
@@ -24,6 +27,7 @@ use worldshard::breakage::{
     PartMesh, TexSample, STRIDE,
 };
 use worldshard::meshgen::{self, model, PropKind, Tint, MODELS, PROP_CELL};
+use worldshard::save::{Edit, MAX_EDITS};
 use worldshard::voxel::shell::{prepare, Breakable, Chunks, Cubes, Place, Shell};
 use worldshard::worldgen::Terrain;
 
@@ -35,8 +39,11 @@ const REACH: f64 = 9.0;
 const BLOW_R: f64 = 0.35;
 /// The ball one dig takes out of the ground (radius, metres).
 const DIG_R: f64 = 0.45;
-/// Dug patches kept at most (each holds about a megabyte); the farthest mend first.
-const MAX_PATCHES: usize = 48;
+/// Dug patches kept at most; the farthest are let go (their edits stay, to put them back).
+const MAX_PATCHES: usize = 256;
+/// Dug patches this near are put back from their edits; farther than `PATCH_KEEP` they are let go.
+const PATCH_RESTORE: f64 = 48.0;
+const PATCH_KEEP: f64 = 160.0;
 /// The page key the smoke test sets to break the nearest tree.
 const TEST_KEY: &str = "worldshard-break-test";
 /// The page key the smoke test sets to dig a hole in front of the player.
@@ -60,6 +67,13 @@ pub struct PropPart {
 }
 
 type Key = ((i64, i64), u32);
+
+/// What an edit changed: a thing in a cell, or a patch of ground.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Thing {
+    Prop(Key),
+    Ground((i64, i64)),
+}
 
 struct Broken {
     b: Breakable,
@@ -104,9 +118,41 @@ pub struct Breakage {
     hide: bool,
     test: String,
     dig_test: String,
+    /// every blow so far, in order (saved), and each thing's blows
+    edits: Vec<Edit>,
+    index: HashMap<Thing, Vec<usize>>,
+    restore_wait: f32,
 }
 
 impl Breakage {
+    /// Starting from a save's edits.
+    pub fn with_edits(edits: Vec<Edit>) -> Self {
+        let mut b = Breakage::default();
+        for e in edits {
+            let thing = if e.kind == 0 { Thing::Prop(((e.a, e.b), e.c as u32)) } else { Thing::Ground((e.a, e.b)) };
+            b.index.entry(thing).or_default().push(b.edits.len());
+            b.edits.push(e);
+        }
+        b
+    }
+
+    /// Every blow so far, for the save.
+    pub fn edits(&self) -> &[Edit] {
+        &self.edits
+    }
+
+    fn record(&mut self, thing: Thing, p: [f64; 3], r: f64) {
+        if self.edits.len() >= MAX_EDITS {
+            return;
+        }
+        let (kind, a, b, c) = match thing {
+            Thing::Prop(((i, j), k)) => (0, i, j, k as i64),
+            Thing::Ground((i, j)) => (1, i, j, 0),
+        };
+        self.index.entry(thing).or_default().push(self.edits.len());
+        self.edits.push(Edit { kind, a, b, c, p, r });
+    }
+
     /// The dug patches' own ground material, once there is one.
     pub fn patch_material(&self) -> Option<&Handle<GroundMaterial>> {
         self.patch_mat.as_ref()
@@ -426,12 +472,15 @@ fn strike(
         entity: None,
         dirty: false,
     });
-    let gone = br.b.blow(local[0], local[1], local[2], BLOW_R / at.scale);
+    // (to the millimetre, as it is saved, so putting it back gives the same)
+    let (lp, r) = (local.map(Edit::snap), Edit::snap(BLOW_R / at.scale));
+    let gone = br.b.blow(lp[0], lp[1], lp[2], r);
     let falling = br.b.collapse();
     let fall_caps = std::mem::take(&mut br.b.fall_caps);
     br.dirty = true;
     let blows = br.b.blows;
     bk.hide = true;
+    bk.record(Thing::Prop(key), lp, r);
     let (flew, fell) = (gone.len(), falling.len());
     let f = flying_frame(bk, commands, meshes, materials, t, q, pl, [at.x, at.y, at.z]);
     let rel = Place { x: at.x - f.origin[0], y: at.y - f.origin[1], z: at.z - f.origin[2], yaw: at.yaw, scale: at.scale };
@@ -440,6 +489,91 @@ fn strike(
         f.chunks.drop(&falling, STRIDE, &rel, 0.9, 1.1, &fall_caps, Some(&*shell), None);
     }
     Some(Strike { model: p.model, fell, flew, blows })
+}
+
+/// A patch of ground made breakable (as the terrain has it).
+fn new_patch(t: &Terrain, k: (i64, i64)) -> Patch {
+    let start = now_ms();
+    let (shell, at) = ground_patch(t, k);
+    prepare(&shell);
+    let top = shell.hi[1] + at.y + 0.5;
+    info!("WorldShard ground patch {:?}: {} pieces, made in {:.0} ms", k, shell.pieces.len(), now_ms() - start);
+    Patch { b: Breakable::new(Arc::new(shell)), at, top, entity: None, dirty: false }
+}
+
+/// Put back things and patches near the player from their edits (a couple at a time), and let far patches go.
+#[allow(clippy::too_many_arguments)]
+fn restore(
+    bk: &mut Breakage,
+    pt: &mut Plants,
+    ma: &ModelAssets,
+    samples: &TexSamples,
+    meshes: &Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    commands: &mut Commands,
+    t: &Terrain,
+    pl: &Player,
+) {
+    let far: Vec<(i64, i64)> = bk
+        .patches
+        .iter()
+        .filter(|(&k, _)| {
+            let (x0, z0, c) = patch_corner(k);
+            (x0 + c / 2.0 - pl.x).hypot(z0 + c / 2.0 - pl.z) > PATCH_KEEP
+        })
+        .map(|(&k, _)| k)
+        .collect();
+    for k in far {
+        if let Some(e) = bk.patches.remove(&k).and_then(|pa| pa.entity) {
+            commands.entity(e).despawn();
+        }
+    }
+    let mut todo: Vec<(Thing, Vec<usize>)> = Vec::new();
+    for (thing, idx) in &bk.index {
+        let want = match *thing {
+            Thing::Prop(key) => pt.near.contains_key(&key.0) && !bk.broken.contains_key(&key),
+            Thing::Ground(k) => {
+                let (x0, z0, c) = patch_corner(k);
+                !bk.patches.contains_key(&k) && (x0 + c / 2.0 - pl.x).hypot(z0 + c / 2.0 - pl.z) < PATCH_RESTORE
+            }
+        };
+        if want {
+            todo.push((*thing, idx.clone()));
+            if todo.len() >= 2 {
+                break;
+            }
+        }
+    }
+    for (thing, idx) in todo {
+        match thing {
+            Thing::Prop(key) => {
+                let Some(p) = pt.placements.get(&key.0).and_then(|l| l.get(key.1 as usize)).copied() else { continue };
+                let Some(shell) = shell_for(bk, p.model, ma, meshes, materials, &mut pt.materials, samples) else { continue };
+                let (cx, cz) = ((key.0 .0 as f64 + 0.5) * PROP_CELL, (key.0 .1 as f64 + 0.5) * PROP_CELL);
+                let at = Place { x: cx + p.pos[0] as f64, y: p.pos[1] as f64, z: cz + p.pos[2] as f64, yaw: p.rot as f64, scale: p.scale as f64 };
+                let mut b = Breakable::new(shell);
+                for i in idx {
+                    let e = bk.edits[i];
+                    b.blow(e.p[0], e.p[1], e.p[2], e.r);
+                    b.collapse();
+                }
+                b.fall_caps.clear();
+                bk.broken.insert(key, Broken { b, model: p.model, tint: p.tint, at, entity: None, dirty: true });
+                bk.hide = true;
+            }
+            Thing::Ground(k) => {
+                let mut pa = new_patch(t, k);
+                for i in idx {
+                    let e = bk.edits[i];
+                    pa.b.blow(e.p[0], e.p[1], e.p[2], e.r);
+                    pa.b.collapse();
+                }
+                pa.b.fall_caps.clear();
+                pa.dirty = true;
+                bk.patches.insert(k, pa);
+            }
+        }
+    }
 }
 
 /// Dig a ball out of the ground at `point` (world): every patch it reaches is made breakable (the first time)
@@ -456,7 +590,7 @@ fn dig(
     point: [f64; 3],
 ) -> Option<Strike> {
     let r = DIG_R;
-    let mut keys = vec![];
+    let mut keys: Vec<(i64, i64)> = vec![];
     for (dx, dz) in [(-r, -r), (r, -r), (-r, r), (r, r)] {
         let k = patch_of(point[0] + dx, point[2] + dz);
         if !keys.contains(&k) {
@@ -466,15 +600,8 @@ fn dig(
     let mut thrown = Vec::new();
     let (mut flew, mut fell) = (0, 0);
     for k in keys {
-        let pa = bk.patches.entry(k).or_insert_with(|| {
-            let start = now_ms();
-            let (shell, at) = ground_patch(t, k);
-            prepare(&shell);
-            let top = shell.hi[1] + at.y + 0.5;
-            info!("WorldShard ground patch {:?}: {} pieces, made in {:.0} ms", k, shell.pieces.len(), now_ms() - start);
-            Patch { b: Breakable::new(Arc::new(shell)), at, top, entity: None, dirty: false }
-        });
-        let local = [point[0] - pa.at.x, point[1] - pa.at.y, point[2] - pa.at.z];
+        let pa = bk.patches.entry(k).or_insert_with(|| new_patch(t, k));
+        let local = [point[0] - pa.at.x, point[1] - pa.at.y, point[2] - pa.at.z].map(Edit::snap);
         let gone = pa.b.blow(local[0], local[1], local[2], r);
         let falling = pa.b.collapse();
         let caps = std::mem::take(&mut pa.b.fall_caps);
@@ -482,6 +609,7 @@ fn dig(
         flew += gone.len();
         fell += falling.len();
         thrown.push((pa.b.shell.clone(), pa.at, gone, falling, caps));
+        bk.record(Thing::Ground(k), local, r);
     }
     // keep the nearest patches; the farthest mend
     if bk.patches.len() > MAX_PATCHES {
@@ -507,6 +635,7 @@ fn dig(
 /// Carry out taps (and the smoke test's request): each is a ray from the camera through the tapped point.
 #[allow(clippy::too_many_arguments)]
 pub fn break_props(
+    time: Res<Time>,
     mut commands: Commands,
     mut bk: ResMut<Breakage>,
     mut pl: ResMut<Player>,
@@ -522,6 +651,11 @@ pub fn break_props(
     let t = &w.0;
     let bk = &mut *bk;
     let pt = &mut *pt;
+    bk.restore_wait -= time.delta_secs();
+    if bk.restore_wait <= 0.0 {
+        bk.restore_wait = 0.5;
+        restore(bk, pt, &ma, &samples, &meshes, &mut materials, &mut commands, t, &pl);
+    }
     let test = match page_get(TEST_KEY) {
         Some(v) if !v.is_empty() && v != bk.test => {
             bk.test = v;

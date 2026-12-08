@@ -225,6 +225,8 @@ pub struct Sol {
 enum SolKind {
     /// from a flood of the open air round the skin; colours by palette index (2 bytes a tiny cube)
     Grid { solid: Vec<u8>, col: Vec<u8>, pal: Vec<i32> },
+    /// everything under a surface (ground), worked out on demand
+    Field(Field),
     /// from the solid pieces a built thing is made of, looked up on demand
     Built { bucket: HashMap<i64, Vec<usize>>, vol: Vec<Stuff>, pad: Vec<[f64; 3]>, cols: Vec<i32>, sm: f64 },
 }
@@ -244,6 +246,22 @@ impl Sol {
                 } else {
                     0
                 }
+            }
+            SolKind::Field(f) => {
+                let g = self.g;
+                let (x, y, z) = (self.ox + (i as f64 + 0.5) * g, self.oy + (j as f64 + 0.5) * g, self.oz + (k as f64 + 0.5) * g);
+                if x < 0.0 || z < 0.0 || x > f.side || z > f.side || y < 0.0 {
+                    return 0;
+                }
+                let h = f.height(x, z);
+                if y > h {
+                    return 0;
+                }
+                let c = if h - y <= g { f.colour(x, z) } else { f.soil };
+                0x0100_0000
+                    | ((js_round(c[0] * 255.0) as i32) << 16)
+                    | ((js_round(c[1] * 255.0) as i32) << 8)
+                    | js_round(c[2] * 255.0) as i32
             }
             SolKind::Built { bucket, vol, pad, cols, sm } => {
                 let g = self.g;
@@ -272,6 +290,41 @@ impl Sol {
     }
 }
 
+/// (An addition to the engine) a thing whose inside is everything under a surface over a square: a patch of
+/// ground. The surface is two triangles over the square (corners (0, 0), (side, 0), (0, side), (side, side),
+/// split (a, c, b) and (b, c, d) as the terrain is drawn); its top layer (a tiny cube deep) has the surface's
+/// colour, and below it is `soil`. Its inside is worked out on demand, so it costs no grid.
+#[derive(Clone, Debug)]
+pub struct Field {
+    /// the surface's heights at the four corners, in the thing's own space
+    pub h: [f64; 4],
+    pub side: f64,
+    /// the surface's colours at the corners (0..1)
+    pub top: [[f64; 3]; 4],
+    pub soil: [f64; 3],
+}
+
+fn tri_interp(a: f64, b: f64, c: f64, d: f64, u: f64, w: f64) -> f64 {
+    if u + w <= 1.0 {
+        a + u * (b - a) + w * (c - a)
+    } else {
+        d + (1.0 - u) * (c - d) + (1.0 - w) * (b - d)
+    }
+}
+
+impl Field {
+    /// The surface's height at (x, z), own space.
+    pub fn height(&self, x: f64, z: f64) -> f64 {
+        let (u, w) = (x / self.side, z / self.side);
+        tri_interp(self.h[0], self.h[1], self.h[2], self.h[3], u, w)
+    }
+    fn colour(&self, x: f64, z: f64) -> [f64; 3] {
+        let (u, w) = (x / self.side, z / self.side);
+        let t = &self.top;
+        [0, 1, 2].map(|c| tri_interp(t[0][c], t[1][c], t[2][c], t[3][c], u, w).clamp(0.0, 1.0))
+    }
+}
+
 /// Everything a kind of thing needs: its surface, the big pieces it starts as, and the smallest piece it breaks
 /// to. `look` is what is drawn while it is whole: the surface without the parts nobody can see, like the studs
 /// inside a wall (those triangles carry alpha 0 in `base`; once it breaks they are drawn only near a hole).
@@ -291,6 +344,9 @@ pub struct Shell {
     /// (an addition to the engine) the colour of the thing's inside (0..1), in place of its skin's colour a
     /// little darker: the ground is soil under the grass. Set it before the shell is first hurt or prepared.
     pub inside: Option<[f64; 3]>,
+    /// (an addition to the engine) its inside is everything under a surface (see [`Field`]): set it before the
+    /// shell is first hurt or prepared.
+    pub field: Option<Field>,
     sol: OnceLock<Sol>,
 }
 
@@ -367,7 +423,7 @@ pub fn shell_of(tris: &[f64], extra: usize, smin: f64, vol: Option<Vec<Stuff>>, 
             pieces.push(Arc::new(Piece::new(i as f64 * s0, j as f64 * s0, k as f64 * s0, s0, t.clone())));
         }
     }
-    Shell { base, look, pieces, smin, lo, hi, vol, hidden: hid.is_some(), stride: st, inside: None, sol: OnceLock::new() }
+    Shell { base, look, pieces, smin, lo, hi, vol, hidden: hid.is_some(), stride: st, inside: None, field: None, sol: OnceLock::new() }
 }
 
 /// Work out a shell's inside now (else it is done on its first hit, which then takes a while).
@@ -398,10 +454,70 @@ impl Pal {
 
 /// The inside of a shell, found by flooding the open air around its skin (made once, when it is first hurt).
 pub fn solid_of(shell: &Shell) -> &Sol {
-    shell.sol.get_or_init(|| match &shell.vol {
-        Some(vol) => built_of(shell, vol),
-        None => flooded_of(shell),
+    shell.sol.get_or_init(|| match (&shell.field, &shell.vol) {
+        (Some(f), _) => field_of(shell, f),
+        (None, Some(vol)) => built_of(shell, vol),
+        (None, None) => flooded_of(shell),
     })
+}
+
+/// The inside of a patch of ground (see [`Field`]): looked up on demand, like a built thing's; only the grid of
+/// smallest cubes (for what holds what up) is made.
+fn field_of(shell: &Shell, f: &Field) -> Sol {
+    let (sm, lo, hi) = (shell.smin, shell.lo, shell.hi);
+    let sub: i64 = 3;
+    let g = sm / sub as f64;
+    let ox = (lo[0] / sm).floor() * sm - sm;
+    let oy = (lo[1] / sm).floor() * sm - sm;
+    let oz = (lo[2] / sm).floor() * sm - sm;
+    let cnx = ((hi[0] - ox) / sm).ceil() as i64 + 2;
+    let cny = ((hi[1] - oy) / sm).ceil() as i64 + 2;
+    let cnz = ((hi[2] - oz) / sm).ceil() as i64 + 2;
+    let mut sol = Sol {
+        sub,
+        g,
+        ox,
+        oy,
+        oz,
+        nx: cnx * sub,
+        ny: cny * sub,
+        nz: cnz * sub,
+        cs: Vec::new(),
+        cnx,
+        cny,
+        cnz,
+        cx0: js_round(ox / sm) as i64,
+        cy0: js_round(oy / sm) as i64,
+        cz0: js_round(oz / sm) as i64,
+        minj: cny,
+        kind: SolKind::Field(f.clone()),
+    };
+    let mut cs = vec![0u8; (cnx * cny * cnz) as usize];
+    let mut minj = cny;
+    for j in 0..cny {
+        for k in 0..cnz {
+            for i in 0..cnx {
+                let mut any = false;
+                'find: for a in 0..sub {
+                    for b in 0..sub {
+                        for c in 0..sub {
+                            if sol.at(i * sub + a, j * sub + b, k * sub + c) != 0 {
+                                any = true;
+                                break 'find;
+                            }
+                        }
+                    }
+                }
+                if any {
+                    cs[((j * cnz + k) * cnx + i) as usize] = 1;
+                    minj = minj.min(j);
+                }
+            }
+        }
+    }
+    sol.cs = cs;
+    sol.minj = minj;
+    sol
 }
 
 fn flooded_of(shell: &Shell) -> Sol {

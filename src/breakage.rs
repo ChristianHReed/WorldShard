@@ -383,7 +383,12 @@ pub fn ground_patch(t: &crate::worldgen::Terrain, p: (i64, i64)) -> (Shell, Plac
     quad(b, d, low(d), low(b), [1.0, 0.0, 0.0]);
     quad(low(a), low(b), low(d), low(c), [0.0, -1.0, 0.0]);
     let mut shell = shell_of(&tris, EXTRA, PATCH_SMIN, None, Some(&hid));
-    shell.inside = Some(soil);
+    // its inside: everything under the two triangles, the top layer the ground's colour, soil below
+    let top = [0, 1, 2, 3].map(|k| {
+        let c = cs[k].2;
+        [linear_to_srgb(c[0]) as f64, linear_to_srgb(c[1]) as f64, linear_to_srgb(c[2]) as f64]
+    });
+    shell.field = Some(crate::voxel::shell::Field { h: [pos[0][1], pos[1][1], pos[2][1], pos[3][1]], side: cell, top, soil });
     (shell, Place { x: x0, y: base, z: z0, yaw: 0.0, scale: 1.0 })
 }
 
