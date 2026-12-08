@@ -113,7 +113,8 @@ pub fn prop_triangles(parts: &[PartMesh]) -> Vec<f64> {
                 (uv(ix[0])[1] + uv(ix[1])[1] + uv(ix[2])[1]) / 3.0,
             ];
             let tex = p.tex.map_or([1.0; 3], |t| t.colour(mid));
-            let col = [0, 1, 2].map(|c| (tex[c] * p.tint[c]).clamp(0.0, 1.0) as f64);
+            // (rounded to 1/32: textures give hundreds of colours, and the engine keeps 255)
+            let col = [0, 1, 2].map(|c| ((tex[c] * p.tint[c]).clamp(0.0, 1.0) as f64 * 32.0).round() / 32.0);
             // a flat normal, for parts without their own
             let (a, b, c) = (p.positions[ix[0]], p.positions[ix[1]], p.positions[ix[2]]);
             let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
@@ -643,6 +644,54 @@ mod tests {
         })
         .expect("hits the bottom");
         assert!(hit.1[1] < surface - 1.0);
+    }
+
+    /// A textured thing with far more than 255 colours still gets coloured cut faces, not black ones.
+    #[test]
+    fn many_colours_never_make_black_cuts() {
+        let mut d = Vec::new();
+        for y in 0..64u32 {
+            for x in 0..64u32 {
+                d.extend_from_slice(&[(x * 4) as u8, (y * 4) as u8, ((x + y) * 2) as u8 | 1, 255]);
+            }
+        }
+        let t = TexSample::from_rgba(&d, 64, 64, 64);
+        let (p, n, uv, ix) = box_part(0.0, 0.0, 0.0, 1.0, 2.0, 1.0);
+        // texture coordinates spread over the whole texture, many to a face
+        let uv: Vec<[f32; 2]> = uv.iter().enumerate().map(|(i, q)| [q[0] * 0.9 + (i as f32 * 0.37) % 1.0, q[1] * 0.9 + (i as f32 * 0.61) % 1.0]).collect();
+        let mut pos = Vec::new();
+        let mut nn = Vec::new();
+        let mut uu = Vec::new();
+        let mut ii = Vec::new();
+        // split each face into a 12 x 12 grid of small quads, each its own colour
+        for f in ix.chunks(6) {
+            let (a, b, c) = (p[f[0] as usize], p[f[1] as usize], p[f[2] as usize]);
+            let dd = p[f[5] as usize];
+            for gy in 0..12 {
+                for gx in 0..12 {
+                    let at = |u: f32, v: f32| [0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * u + (dd[k] - a[k]) * v);
+                    let (u0, v0, u1, v1) = (gx as f32 / 12.0, gy as f32 / 12.0, (gx + 1) as f32 / 12.0, (gy + 1) as f32 / 12.0);
+                    let base = pos.len() as u32;
+                    for q in [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)] {
+                        pos.push(q);
+                        nn.push(n[f[0] as usize]);
+                        uu.push([(gx as f32 + 0.5) / 12.0 + uv[f[0] as usize][0] * 0.0, (gy as f32 + 0.5) / 12.0 * 0.97 + (f[0] as f32 * 0.013)]);
+                    }
+                    ii.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+                }
+            }
+            let _ = c;
+        }
+        let parts = [PartMesh { positions: &pos, normals: Some(&nn), uvs: Some(&uu), indices: &ii, tint: [1.0; 3], tex: Some(&t) }];
+        let sh = Arc::new(prop_shell(&parts, 0.1));
+        prepare(&sh);
+        let mut b = Breakable::new(sh);
+        b.blow(0.5, 1.0, 0.0, 0.4);
+        let (_, caps) = b.surface_parts();
+        let (_, cap) = broken_meshes(&[], &caps, 1);
+        assert!(!cap.colors.is_empty());
+        let black = cap.colors.iter().filter(|c| c[0] + c[1] + c[2] < 1e-6).count();
+        assert_eq!(black, 0, "{black} of {} cut-face vertices are black", cap.colors.len());
     }
 
     #[test]

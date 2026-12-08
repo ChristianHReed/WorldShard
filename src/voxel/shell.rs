@@ -447,8 +447,18 @@ impl Pal {
         if n != 0 {
             self.pal.extend_from_slice(&[r, g, b]);
             self.ix.insert(key, n as u8);
+            return n as u8;
         }
-        n as u8
+        // (an addition to the engine: where the JS gives 0, black, once 255 colours are in use, this takes the
+        // nearest colour it has; textured models can have hundreds)
+        let mut best = (i32::MAX, 0usize);
+        for (i, c) in self.pal.chunks_exact(3).enumerate().skip(1) {
+            let d = (c[0] - r).pow(2) + (c[1] - g).pow(2) + (c[2] - b).pow(2);
+            if d < best.0 {
+                best = (d, i);
+            }
+        }
+        best.1 as u8
     }
 }
 
