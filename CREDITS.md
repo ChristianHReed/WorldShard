@@ -18,3 +18,9 @@ MegaKit's pieces with `tools/prepare_village.py`: each house is the kit's
 footprint, with a simple pitched roof using the kit's round-tile texture
 (the kit's own tiled roofs are too detailed for a whole city), saved as one
 model with its parts grouped by material. Textures are shrunk to 256–512 px.
+
+## Code
+
+| Code | Author | License | Where it is |
+|---|---|---|---|
+| Voxel engine v0.1.0 (`voxelcore.ts`, `shellcore.ts`), ported to Rust | ChristianHReed and the Afterstreet contributors | MIT (`src/voxel/LICENSE`) | `src/voxel/` (the port), `tools/voxel-engine/` (the original, used to check the port: `node tools/voxel-golden.mjs`) |

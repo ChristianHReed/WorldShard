@@ -11,4 +11,5 @@ pub mod meshgen;
 pub mod places;
 pub mod save;
 pub mod sky;
+pub mod voxel;
 pub mod worldgen;
