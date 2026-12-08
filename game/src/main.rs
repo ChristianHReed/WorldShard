@@ -39,6 +39,9 @@ use worldshard::worldgen::Terrain;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::JsValue;
 
+mod breaking;
+use breaking::{BreakMode, Breakage, PropPart, TexSamples};
+
 // Pulled in only to switch on browser randomness for Bevy's dependencies.
 #[cfg(target_arch = "wasm32")]
 use {getrandom as _, getrandom02 as _};
@@ -160,6 +163,14 @@ struct HazeUniform {
     /// ground detail and surf: x, z the camera's position (wrapped every
     /// 4,096 m), y seconds (wrapped), w detail strength
     detail: Vec4,
+    /// dug ground: the squares the terrain leaves out (x0, z0, x1, z1 from
+    /// the camera), as the dug patches draw their own ground there
+    holes: [Vec4; 16],
+    /// how high each hole goes (4 a vec4): above it (the bridge deck) is kept
+    holes_top: [Vec4; 4],
+    /// x: how many holes; y: 1 on the dug patches' own material (which
+    /// doesn't leave them out)
+    holes_n: Vec4,
 }
 
 /// The sky dome and the Cloudwall: their own shader (sky.wesl).
@@ -257,6 +268,8 @@ struct SaveState {
     since_save: f32,
     last: [f64; 3],
     last_visited: usize,
+    /// edits (things broken, ground dug) in the last save
+    last_edits: usize,
     status: String,
 }
 
@@ -315,6 +328,8 @@ enum FlyButton {
     Up,
     Down,
     Speed,
+    /// taps break things while it is on (see breaking.rs)
+    Break,
 }
 
 // ---------------------------------------------------------------------
@@ -404,6 +419,9 @@ fn main() {
         .insert_resource(Streamer::default())
         .insert_resource(Plants::default())
         .insert_resource(MipDone::default())
+        .insert_resource(TexSamples::default())
+        .insert_resource(BreakMode::default())
+        .insert_resource(Breakage::default())
         .add_plugins(DefaultPlugins.set(AssetPlugin { meta_check: AssetMetaCheck::Never, ..default() }).set(WindowPlugin {
             primary_window: Some(Window {
                 resolution,
@@ -427,6 +445,13 @@ fn main() {
         .add_systems(Update, load_regions.before(stream_plants))
         .add_systems(Update, add_mipmaps)
         .add_systems(Update, log_memory)
+        .add_systems(
+            Update,
+            (breaking::break_input, breaking::break_props, breaking::update_broken, breaking::step_flying)
+                .chain()
+                .after(stream_plants)
+                .before(place_relative),
+        )
         .run();
 }
 
@@ -500,6 +525,9 @@ fn setup(
                 mist_col: Vec4::ONE,
                 peaks: [Vec4::ZERO; 24],
                 detail: Vec4::new(0.0, 0.0, 0.0, 1.0),
+                holes: [Vec4::ZERO; 16],
+                holes_top: [Vec4::ZERO; 4],
+                holes_n: Vec4::ZERO,
             } },
         }),
         water: materials.add(StandardMaterial {
@@ -605,6 +633,7 @@ fn setup(
         fly_speed: 1,
     };
     let mut status = "New game".to_string();
+    let mut edits = Vec::new();
     let mut fly_y = None;
     let mut saved_y = f64::INFINITY;
     if let Some(save) = storage_get().and_then(|s| SaveData::from_json(&s)) {
@@ -621,6 +650,7 @@ fn setup(
         if save.fly {
             fly_y = Some(save.y);
         }
+        edits = save.edits;
         status = "Save loaded".to_string();
     }
     let ground = meshgen::ground_under(&world, player.x, player.z, fly_y.unwrap_or(saved_y));
@@ -699,9 +729,10 @@ fn setup(
     let help = if quality.name == "full" {
         "WASD / arrows move | hold mouse button and drag to look | Shift run | Space jump\n\
          Fly (testing): F or the Fly button | E / Q up and down | R changes speed\n\
+         Break: B or the Break button, then click a tree, bush or rock\n\
          Phone: drag on the left to move (push far to run), drag on the right to look"
     } else {
-        "Drag on the left to move (push far to run)\nDrag on the right to look"
+        "Drag on the left to move (push far to run)\nDrag on the right to look\nBreak: tap the button, then tap a tree or rock"
     };
     commands.spawn((
         Text::new(help),
@@ -721,7 +752,13 @@ fn setup(
             ..default()
         })
         .id();
-    for (kind, label) in [(FlyButton::Toggle, "Fly"), (FlyButton::Up, "Up"), (FlyButton::Down, "Down"), (FlyButton::Speed, "x300")] {
+    for (kind, label) in [
+        (FlyButton::Toggle, "Fly"),
+        (FlyButton::Up, "Up"),
+        (FlyButton::Down, "Down"),
+        (FlyButton::Speed, "x300"),
+        (FlyButton::Break, "Break"),
+    ] {
         let b = commands
             .spawn((
                 // what the old Button brought along (0.20 deprecated it, and
@@ -755,8 +792,11 @@ fn setup(
         since_save: 0.0,
         last: [player.x, player.y, player.z],
         last_visited: player.visited.len(),
+        last_edits: edits.len(),
         status,
     });
+    // what was broken and dug, put back as the player comes near it (see breaking.rs)
+    commands.insert_resource(Breakage::with_edits(edits));
     commands.insert_resource(player);
     commands.insert_resource(Kinds(PropKinds::build()));
     commands.insert_resource(empty_model_assets());
@@ -783,6 +823,7 @@ fn move_player(
     w: Res<GameWorld>,
     mut pl: ResMut<Player>,
     mut banner: ResMut<Banner>,
+    bk: Res<Breakage>,
 ) {
     let dt = time.delta_secs().min(0.05) as f64;
     let t = &w.0;
@@ -886,7 +927,7 @@ fn move_player(
     }
     let run = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight) || joy.length() > 0.92;
     let (sy, cy) = (pl.yaw.sin(), pl.yaw.cos());
-    let ground = meshgen::stand_height(t, pl.x, pl.z, pl.y);
+    let ground = breaking::stand(&bk, t, pl.x, pl.z, pl.y);
 
     if pl.fly {
         let speed = FLY_SPEEDS[pl.fly_speed] * if run { 3.0 } else { 1.0 };
@@ -922,7 +963,7 @@ fn move_player(
         pl.x = nx;
         pl.z = nz;
         clamp_to_wall(&mut pl, &mut banner);
-        let g = meshgen::stand_height(t, pl.x, pl.z, pl.y);
+        let g = breaking::stand(&bk, t, pl.x, pl.z, pl.y);
         if swimming {
             pl.y += (water + 0.55 - pl.y) * (dt * 4.0).min(1.0);
             pl.vy = 0.0;
@@ -1369,9 +1410,10 @@ fn spawn_models(
     anchor: Anchor,
     placements: &[Placement],
     cast_shadows: bool,
+    cell: Option<(i64, i64)>,
 ) -> Entity {
     let parent = commands.spawn((anchor, Transform::default(), Visibility::default())).id();
-    for p in placements {
+    for (index, p) in placements.iter().enumerate() {
         if p.model == model::MINE {
             continue;
         }
@@ -1383,6 +1425,10 @@ fn spawn_models(
             let mut e = commands.spawn((Mesh3d(handles[k].clone()), MeshMaterial3d(mat), tf, ChildOf(parent)));
             if !cast_shadows {
                 e.insert(NotShadowCaster);
+            }
+            // (a near cell's things can be broken: see breaking.rs)
+            if let Some(cell) = cell {
+                e.insert(PropPart { cell, index: index as u32 });
             }
         }
     }
@@ -1453,7 +1499,7 @@ fn stream_plants(
             continue;
         }
         let (x, z) = ((c.0 as f64 + 0.5) * PROP_CELL, (c.1 as f64 + 0.5) * PROP_CELL);
-        let e = spawn_models(&mut commands, &mut meshes, &mut materials, &mut pt.materials, &ma, &mats.plants, &kinds.0, Anchor { x, y: 0.0, z }, pl_list, true);
+        let e = spawn_models(&mut commands, &mut meshes, &mut materials, &mut pt.materials, &ma, &mats.plants, &kinds.0, Anchor { x, y: 0.0, z }, pl_list, true, Some(c));
         pt.near.insert(c, e);
         budget -= 1;
     }
@@ -1520,7 +1566,7 @@ fn stream_plants(
         }
         let e = (!list.is_empty()).then(|| {
             let (x, z) = ((c.0 as f64 + 0.5) * DETAIL_CELL, (c.1 as f64 + 0.5) * DETAIL_CELL);
-            spawn_models(&mut commands, &mut meshes, &mut materials, &mut pt.materials, &ma, &mats.plants, &kinds.0, Anchor { x, y: 0.0, z }, &list, false)
+            spawn_models(&mut commands, &mut meshes, &mut materials, &mut pt.materials, &ma, &mats.plants, &kinds.0, Anchor { x, y: 0.0, z }, &list, false, None)
         });
         pt.detail.insert(c, e);
         budget -= 1;
@@ -1570,7 +1616,13 @@ struct MipDone {
 
 const MIPS_PER_FRAME: usize = 2;
 
-fn add_mipmaps(mut events: MessageReader<AssetEvent<Image>>, mut images: ResMut<Assets<Image>>, mut mips: ResMut<MipDone>, ma: Option<Res<ModelAssets>>) {
+fn add_mipmaps(
+    mut events: MessageReader<AssetEvent<Image>>,
+    mut images: ResMut<Assets<Image>>,
+    mut mips: ResMut<MipDone>,
+    mut samples: ResMut<TexSamples>,
+    ma: Option<Res<ModelAssets>>,
+) {
     let Some(ma) = ma else { return };
     for ev in events.read() {
         let AssetEvent::LoadedWithDependencies { id } = ev else { continue };
@@ -1582,6 +1634,14 @@ fn add_mipmaps(mut events: MessageReader<AssetEvent<Image>>, mut images: ResMut<
     for _ in 0..MIPS_PER_FRAME {
         let Some(id) = mips.queue.pop_front() else { break };
         if let Some(mut img) = images.get_mut(id) {
+            // a small copy first, for the colours of broken things (see breaking.rs)
+            let (w, h) = (img.texture_descriptor.size.width as usize, img.texture_descriptor.size.height as usize);
+            let fmt = img.texture_descriptor.format;
+            if fmt == TextureFormat::Rgba8UnormSrgb || fmt == TextureFormat::Rgba8Unorm {
+                if let Some(data) = img.data.as_ref().filter(|d| d.len() >= w * h * 4) {
+                    samples.0.insert(id, worldshard::breakage::TexSample::from_rgba(&data[..w * h * 4], w, h, 64));
+                }
+            }
             make_mips(&mut img, ma.masked.contains(&id));
             img.asset_usage = RenderAssetUsages::RENDER_WORLD;
         }
@@ -1705,6 +1765,7 @@ fn sky_and_light(
     mats: Res<Mats>,
     sky_mats: Res<SkyMats>,
     q: Res<Quality>,
+    bk: Res<Breakage>,
 ) {
     let s = sun_state(pl.hours);
     clear.0 = rgb(s.sky_col);
@@ -1780,6 +1841,18 @@ fn sky_and_light(
         // (no close-up ground detail on lite quality: it costs too much there)
         let detail = if q.name == "lite" { 0.0 } else { 1.0 };
         u.detail = Vec4::new(pl.x.rem_euclid(4096.0) as f32, (pl.play_sec % 4096.0) as f32, pl.z.rem_euclid(4096.0) as f32, detail);
+        let (holes, tops, n) = breaking::hole_rects(&bk, pl.x, pl.z);
+        u.holes = holes;
+        u.holes_top = tops;
+        u.holes_n = Vec4::new(n as f32, 0.0, 0.0, 0.0);
+    }
+    // dug patches draw their ground with the same look (but keep their own squares)
+    if let Some(h) = bk.patch_material() {
+        let ext = ground_materials.get(&mats.ground).map(|g| g.extension.clone());
+        if let (Some(ext), Some(mut pm)) = (ext, ground_materials.get_mut(h)) {
+            pm.extension = ext;
+            pm.extension.u.holes_n.y = 1.0;
+        }
     }
 
     // sky and Cloudwall: gradient, sun, clouds that drift and vary by day
@@ -1818,6 +1891,7 @@ fn update_hud(
     banner: Res<Banner>,
     save: Res<SaveState>,
     mut buttons: Query<(&FlyButton, &mut BackgroundColor)>,
+    mode: Res<BreakMode>,
     mut texts: ParamSet<(
         Query<&mut Text, With<ClockText>>,
         Query<&mut Text, With<StatusText>>,
@@ -1878,7 +1952,7 @@ fn update_hud(
         }
     }
     for (b, mut bg) in &mut buttons {
-        let on = pl.fly && *b == FlyButton::Toggle;
+        let on = (pl.fly && *b == FlyButton::Toggle) || (mode.on && *b == FlyButton::Break);
         let want = if on { Color::srgba(0.85, 0.62, 0.2, 0.75) } else { Color::srgba(0.05, 0.07, 0.12, 0.55) };
         if bg.0 != want {
             bg.0 = want;
@@ -1889,12 +1963,17 @@ fn update_hud(
 /// Saves to the browser a few seconds after the player moves, straight away
 /// on reaching a new place, and every 30 s while playing. The page's
 /// "Save file" button turns this into a file the player can keep in Drive.
-fn autosave(time: Res<Time>, pl: Res<Player>, mut save: ResMut<SaveState>) {
+fn autosave(time: Res<Time>, pl: Res<Player>, bk: Res<Breakage>, mut save: ResMut<SaveState>) {
     let dt = time.delta_secs();
     save.since_save += dt;
     let moved = ((pl.x - save.last[0]).powi(2) + (pl.y - save.last[1]).powi(2) + (pl.z - save.last[2]).powi(2)).sqrt();
     if moved > 2.0 {
         save.dirty = true;
+    }
+    // something broken or dug: save soon
+    if bk.edits().len() != save.last_edits {
+        save.dirty = true;
+        save.since_change = save.since_change.max(3.0);
     }
     if save.dirty {
         save.since_change += dt;
@@ -1915,6 +1994,7 @@ fn autosave(time: Res<Time>, pl: Res<Player>, mut save: ResMut<SaveState>) {
         saved_at: now_ms(),
         fly: pl.fly,
         y: pl.y,
+        edits: bk.edits().to_vec(),
     };
     save.status = if storage_set(&data.to_json()) {
         format!("Saved - Day {} {}", pl.day, clock_text(pl.hours))
@@ -1926,6 +2006,7 @@ fn autosave(time: Res<Time>, pl: Res<Player>, mut save: ResMut<SaveState>) {
     save.since_save = 0.0;
     save.last = [pl.x, pl.y, pl.z];
     save.last_visited = pl.visited.len();
+    save.last_edits = bk.edits().len();
 }
 
 /// Writes the game's memory use to the browser console now and then

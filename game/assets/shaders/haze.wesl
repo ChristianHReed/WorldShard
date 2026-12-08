@@ -43,6 +43,13 @@ struct HazeU {
     // ground detail and surf: x, z the camera's position wrapped every
     // 4,096 m, y seconds, w detail strength
     detail: vec4<f32>,
+    // dug ground: squares the terrain leaves out (x0, z0, x1, z1 from the
+    // camera); the dug patches draw their own ground there
+    holes: array<vec4<f32>, 16>,
+    // how high each hole goes (four a vec4): above it (the bridge deck) is kept
+    holes_top: array<vec4<f32>, 4>,
+    // x: how many; y: 1 on the dug patches' own material (keeps them)
+    holes_n: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> hz: HazeU;
 
@@ -212,6 +219,16 @@ fn fragment(
 @if(PREPASS_PIPELINE) {
     out = deferred_output(in, pbr_input);
 } @else {
+    if (hz.holes_n.y < 0.5) {
+        let wp = in.world_position;
+        for (var i = 0; i < i32(hz.holes_n.x); i++) {
+            let r = hz.holes[i];
+            let top = hz.holes_top[i / 4][i % 4];
+            if (wp.x > r.x && wp.x < r.z && wp.z > r.y && wp.z < r.w && wp.y < top) {
+                discard;
+            }
+        }
+    }
 @if(VERTEX_UVS_A) {
     // uv: x how sandy (below 0: the Great Canyon; 2: the bridge's dressed
     // stone), y how rocky
