@@ -936,8 +936,10 @@ pub fn break_props(
         }
     }
     if dig_test {
-        // dig four times at a spot 3 m ahead with the shovel, then stand in the hole
+        // turn round (away from the tree the break test felled, whose stump is just ahead), dig four times at a
+        // spot 3 m ahead with the shovel, then stand in the hole
         bk.tool = Tool::Shovel;
+        pl.yaw += std::f64::consts::PI;
         let ahead = [pl.x + pl.yaw.sin() * 3.0, pl.z - pl.yaw.cos() * 3.0];
         let surface = meshgen::drawn_height(t, ahead[0], ahead[1]);
         let mut dug = 0;
@@ -1111,8 +1113,10 @@ pub fn update_broken(
 
 /// The pieces in flight: step them, and draw them as one mesh.
 pub fn step_flying(time: Res<Time>, pl: Res<Player>, mut bk: ResMut<Breakage>, mut meshes: ResMut<Assets<Mesh>>, mut vis: Query<&mut Visibility>) {
-    // the pieces' own time: up to half a second a frame
-    let stepped = (time.delta_secs() as f64).min(0.5);
+    // the pieces' own time: up to half a second a frame (two seconds a frame during the gathering test: the smoke
+    // test's software rendering can take ten seconds a frame or more, and the game's clock gives at most a quarter
+    // of a second)
+    let stepped = if bk.gather.is_some() { 2.0 } else { (time.delta_secs() as f64).min(0.5) };
     bk.sim += stepped;
     // gathering: pieces lying still where the player walks are picked up
     let got = match bk.flying.as_mut() {

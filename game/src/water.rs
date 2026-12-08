@@ -261,6 +261,9 @@ pub fn run_water(
         wz.zone = Some(z);
     }
     let Some(root) = wz.root else { return };
+    // the water test, once its trench is dug, runs the water two seconds a frame: the smoke test's software
+    // rendering can take ten seconds a frame or more, and the game's clock gives at most a quarter of a second
+    let testing = wz.test_spot.is_some() && wz.test_t > 0.0;
     let Some(z) = wz.zone.as_mut() else { return };
 
     // ground dug (or put back) here: the columns over those patches
@@ -282,7 +285,7 @@ pub fn run_water(
 
     // in steps of at most a tenth of a second, so the water keeps its pace when frames are slow (up to half a
     // second a frame)
-    let stepped = (time.delta_secs() as f64).min(0.5);
+    let stepped = if testing { 2.0 } else { (time.delta_secs() as f64).min(0.5) };
     let mut left = stepped;
     while left > 1e-9 {
         let h = left.min(0.1);
