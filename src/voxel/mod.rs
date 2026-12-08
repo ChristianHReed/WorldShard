@@ -12,6 +12,7 @@
 
 pub mod core;
 pub mod shell;
+pub mod water;
 
 use std::collections::HashMap;
 use std::hash::Hash;
