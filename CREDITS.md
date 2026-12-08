@@ -24,3 +24,4 @@ model with its parts grouped by material. Textures are shrunk to 256–512 px.
 | Code | Author | License | Where it is |
 |---|---|---|---|
 | Voxel engine v0.1.0 (`voxelcore.ts`, `shellcore.ts`), ported to Rust | ChristianHReed and the Afterstreet contributors | MIT (`src/voxel/LICENSE`) | `src/voxel/` (the port), `tools/voxel-engine/` (the original, used to check the port: `node tools/voxel-golden.mjs`) |
+| The voxel engine's farm-demo water (`farm/water.ts`), ported to Rust | ChristianHReed and the Afterstreet contributors | MIT (`src/voxel/LICENSE`) | `src/voxel/water.rs` (the port), `tools/voxel-engine/farm/water.ts` (the original, used to check the port: `node tools/water-golden.mjs`) |
