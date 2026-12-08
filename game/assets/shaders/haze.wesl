@@ -48,8 +48,15 @@ struct HazeU {
     holes: array<vec4<f32>, 16>,
     // how high each hole goes (four a vec4): above it (the bridge deck) is kept
     holes_top: array<vec4<f32>, 4>,
-    // x: how many; y: 1 on the dug patches' own material (keeps them)
+    // x: how many; y: 1 on the dug patches' own material (keeps them);
+    // z: what is drawn: 0 ground, 1 voxel water, 2 the world's water,
+    // 3 lava, 4 the waves' surface
     holes_n: vec4<f32>,
+    // the waves' field (x0, z0, x1, z1 from the camera): the world's flat
+    // sea leaves it out, as the waves draw the sea there
+    waves: vec4<f32>,
+    // the sky overhead (linear), for the water's reflections
+    sky: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> hz: HazeU;
 
@@ -228,6 +235,83 @@ fn fragment(
                 discard;
             }
         }
+    }
+    // water and lava (the voxel engine's farm demo's look: ripples, the sky
+    // reflected by Fresnel, a see-through turquoise body over its bed, sun
+    // glints, white streaks where it runs); lava glows in its own colour
+    let mode = hz.holes_n.z;
+    if (mode > 0.5) {
+        let wp = in.world_position.xyz;
+        let cam = view.world_position;
+        let dcam = distance(cam, wp);
+        if (mode > 1.5 && mode < 2.5 && abs(wp.y) < 0.3) {
+            let r = hz.waves;
+            if (wp.x > r.x && wp.x < r.z && wp.z > r.y && wp.z < r.w) {
+                discard;
+            }
+        }
+        var vcol = vec4<f32>(1.0, 1.0, 1.0, 1.0);
+@if(VERTEX_COLORS) {
+        vcol = in.color;
+}
+        var col = vcol.rgb;
+        var alpha = 1.0;
+        if (mode < 2.5 || mode > 3.5) {
+            var depth = 2.0;
+            var flow = 1.0 - vcol.a;
+            var fnrm = normalize(in.world_normal);
+            var body = vec3<f32>(0.004, 0.19, 0.17);
+            if (mode < 1.5) {
+                // voxel water: the colour carries the face's normal, alpha how still it is
+                fnrm = normalize(vcol.rgb * 2.0 - 1.0);
+            } else {
+                body = vcol.rgb * 0.55;
+                flow = 0.0;
+@if(VERTEX_UVS_A) {
+                // uv: x how deep, y how fast it runs (rivers)
+                depth = in.uv.x;
+                flow = in.uv.y;
+}
+            }
+            let tt = hz.detail.y;
+            let q = wp.xz + hz.detail.xz;
+            let e = 0.05;
+            let d1 = vec2<f32>(0.5, 0.3) * tt;
+            let d2 = vec2<f32>(-0.4, -0.7) * tt;
+            let h0 = vnoise(q + d1, 0.5) + 0.5 * vnoise(q + d2, 0.25);
+            let hx = vnoise(q + vec2<f32>(e, 0.0) + d1, 0.5) + 0.5 * vnoise(q + vec2<f32>(e, 0.0) + d2, 0.25);
+            let hzz = vnoise(q + vec2<f32>(0.0, e) + d1, 0.5) + 0.5 * vnoise(q + vec2<f32>(0.0, e) + d2, 0.25);
+            let rip = 1.0 - smoothstep(60.0, 400.0, dcam);
+            let n = normalize(fnrm + vec3<f32>(h0 - hx, 0.0, h0 - hzz) * 0.9 * rip);
+            let vdir = normalize(wp - cam);
+            let rr = reflect(vdir, n);
+            let fres = 0.03 + 0.97 * pow(1.0 - max(dot(-vdir, n), 0.0), 5.0);
+            let sund = normalize(hz.sun_dir.xyz);
+            let day = clamp(max(hz.sun_col.r, max(hz.sun_col.g, hz.sun_col.b)), 0.06, 1.0);
+            let skyc = mix(hz.color.rgb, hz.sky.rgb, sqrt(clamp(rr.y, 0.0, 1.0)));
+            col = mix(body * (0.45 + 0.55 * day), skyc * 0.9, fres) + hz.sun_col.rgb * pow(max(dot(rr, sund), 0.0), 400.0) * 6.0;
+            alpha = mix(0.7, 0.96, fres);
+            // deep water hides its bed; far off it all reads as one surface
+            alpha = mix(alpha, 1.0, smoothstep(2.0, 14.0, depth));
+            alpha = mix(alpha, 1.0, smoothstep(150.0, 600.0, dcam));
+            if (flow > 0.05) {
+                var sq = q * 6.0 + tt * vec2<f32>(0.9, 0.6);
+                if (fnrm.y < 0.5) {
+                    sq = vec2<f32>(dot(q, fnrm.zx * vec2<f32>(1.0, -1.0)) * 9.0, wp.y * 2.5 + tt * 3.5);
+                }
+                let foam = smoothstep(0.55, 0.9, vnoise(sq, 1.0) * 0.7 + vnoise(sq * 2.3, 1.0) * 0.5);
+                col = mix(col, vec3<f32>(0.85, 0.92, 0.95) * (0.6 + 0.4 * day), foam * flow);
+                alpha = max(alpha, mix(alpha, 0.95, foam * flow));
+            }
+        }
+        // haze, as on the ground
+        let vd = (wp - cam) / max(dcam, 1.0);
+        let fw = layer_fog(hz.params.x, hz.params.y, max(cam.y, 0.0), max(wp.y, 0.0), dcam);
+        let sunward = pow(max(dot(vd, normalize(hz.sun_dir.xyz)), 0.0), 6.0);
+        let hazec = mix(hz.color.rgb, hz.sun_col.rgb, sunward * hz.sun_col.w);
+        col = mix(col, hazec, fw);
+        out.color = main_pass_post_lighting_processing(pbr_input, vec4<f32>(col, alpha));
+        return out;
     }
 @if(VERTEX_UVS_A) {
     // uv: x how sandy (below 0: the Great Canyon; 2: the bridge's dressed

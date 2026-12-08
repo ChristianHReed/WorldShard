@@ -4,6 +4,7 @@
 //! region colours, lava, lakes) from the same seed and recipe as the
 //! design map, so every build of the game produces the same world.
 pub mod breakage;
+pub mod fluid;
 pub mod lod;
 pub mod bridge;
 pub mod city;

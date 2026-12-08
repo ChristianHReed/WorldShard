@@ -23,6 +23,98 @@ fn main() {
     let t0 = Instant::now();
     let t = Terrain::new();
     println!("terrain made: {:.0} ms", t0.elapsed().as_secs_f64() * 1e3);
+    if std::env::args().any(|a| a == "beach") {
+        // land a few metres from the open sea, near the Southwest beach scene, facing the sea
+        let (bx, bz) = (-1218486.0, 1022431.0);
+        let mut best = None;
+        for r in 0..200 {
+            for a in 0..32 {
+                let ang = a as f64 / 32.0 * std::f64::consts::TAU;
+                let (x, z) = (bx + ang.cos() * r as f64 * 10.0, bz + ang.sin() * r as f64 * 10.0);
+                let s = t.sample(x, z);
+                if s.water.is_none() && s.h > 0.3 && s.h < 1.5 && !s.river {
+                    // the sea within 12 m, in some direction
+                    for b in 0..16 {
+                        let bb = b as f64 / 16.0 * std::f64::consts::TAU;
+                        let (sx, sz) = (x + bb.sin() * 10.0, z - bb.cos() * 10.0);
+                        let s2 = t.sample(sx, sz);
+                        if s2.water == Some(0.0) && !s2.river && meshgen::drawn_height(&t, sx, sz) < -0.6 {
+                            best = Some((x, z, bb, s.h));
+                            break;
+                        }
+                    }
+                }
+                if best.is_some() { break; }
+            }
+            if best.is_some() { break; }
+        }
+        println!("beach spot: {best:?}");
+        return;
+    }
+    if std::env::args().any(|a| a == "costs") {
+        let (x, z) = meshgen::spawn_point();
+        let a = Instant::now();
+        let mut acc = 0.0;
+        for i in 0..10000 { acc += t.height(x + i as f64 * 0.5, z); }
+        let h = a.elapsed().as_secs_f64() * 1e6 / 10000.0;
+        let a = Instant::now();
+        for i in 0..10000 { acc += t.sample(x + i as f64 * 0.5, z).h; }
+        let s = a.elapsed().as_secs_f64() * 1e6 / 10000.0;
+        let a = Instant::now();
+        for i in 0..10000 { acc += meshgen::drawn_height(&t, x + i as f64 * 0.5, z); }
+        let d = a.elapsed().as_secs_f64() * 1e6 / 10000.0;
+        println!("height {h:.1} us, sample {s:.1} us, drawn_height {d:.1} us ({acc:.0})");
+        return;
+    }
+    if std::env::args().any(|a| a == "water") {
+        use worldshard::fluid::{self, Spec, Zone, Waves};
+        // a beach, a river and lava (found by searching the terrain), each with a zone of 96 columns (48 m)
+        let find = |want: &dyn Fn(&worldshard::worldgen::terrain::Sample) -> bool| {
+            for r in 0..4000 {
+                let a = r as f64 * 2.399;
+                let d = 3000.0 + r as f64 * 350.0;
+                let (x, z) = (a.cos() * d, a.sin() * d);
+                if want(&t.sample(x, z)) { return Some((x, z)); }
+            }
+            None
+        };
+        let spots = [
+            ("beach", Some((-1218496.0, 1022480.0))),
+            ("river", Some((-1058754.0, 33900.0))),
+            ("lava", find(&|s| s.glow > 0.5)),
+        ];
+        for (name, spot) in spots {
+            let Some((x, z)) = spot else { println!("{name}: none found"); continue };
+            let g = meshgen::drawn_height(&t, x, z);
+            let a = Instant::now();
+            let spec = Spec::around(x, z, g.max(0.0), 96, 4.0, 8.0);
+            let sm = fluid::Sampler::new(&t, spec.x0 - 24.0, spec.z0 - 24.0, 96.0);
+            let sampled = a.elapsed().as_secs_f64() * 1e3;
+            let cols = fluid::columns(&sm, &spec, &|_, _| None);
+            let sea = cols.iter().filter(|c| c.sea).count();
+            let mut zone = Zone::new(spec, cols);
+            let made = a.elapsed().as_secs_f64() * 1e3;
+            let a = Instant::now();
+            let (sx, sz) = (spec.x0, spec.z0);
+            let wv = Waves::new(97, 1.0, -24.0, -24.0, |lx, lz| sm.sea_depth(sx + lx, sz + lz));
+            let wet = (0..97 * 97).filter(|&c| wv.wet(c % 97, c / 97)).count();
+            if wet > 0 { zone.waves = Some(wv); }
+            let wm = a.elapsed().as_secs_f64() * 1e3;
+            println!("   sampled {sampled:.1} ms, zone {made:.1} ms, waves {wm:.1} ms ({wet} wet nodes)");
+            // stir it: dig a 4 x 4 m hole in the middle
+            for k in 40..48 { for i in 40..48 { let g = zone.col(i, k).ground; zone.set_ground(i, k, g - 1.5); } }
+            let a = Instant::now();
+            for _ in 0..60 { zone.step(1.0 / 60.0); }
+            let ms = a.elapsed().as_secs_f64() * 1e3 / 60.0;
+            println!("   touched {} columns", zone.touched.len());
+            let a = Instant::now();
+            let m = zone.water_mesh();
+            let l = zone.lava_mesh();
+            let mesh = a.elapsed().as_secs_f64() * 1e3;
+            println!("{name} at ({x:.0}, {z:.0}): zone made {made:.0} ms ({sea} sea columns); a frame {ms:.2} ms ({} water cells, {} active; {} lava, {} active); meshes {mesh:.1} ms, {} + {} verts", zone.water.lvl.len(), zone.water.active.len(), zone.lava.lvl.len(), zone.lava.active.len(), m.len() / 7, l.len() / 7);
+        }
+        return;
+    }
     if std::env::args().any(|a| a == "places") {
         use worldshard::tiles::{self, Eye, Horizon, Tops};
         let mut tops = Tops::default();

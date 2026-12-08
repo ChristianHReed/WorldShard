@@ -26,6 +26,7 @@ use worldshard::breakage::{
     broken_meshes, debris_mesh, ground_patch, march, patch_corner, patch_ground, patch_meshes, patch_of, prop_shell, ray_hit, smin_for, HeightGrid,
     PartMesh, TexSample, STRIDE,
 };
+use worldshard::fluid;
 use worldshard::meshgen::{self, model, PropKind, Tint, MODELS, PROP_CELL};
 use worldshard::save::{Edit, MAX_EDITS};
 use worldshard::voxel::shell::{prepare, Breakable, Chunks, Cubes, Place, Shell};
@@ -122,6 +123,10 @@ pub struct Breakage {
     edits: Vec<Edit>,
     index: HashMap<Thing, Vec<usize>>,
     restore_wait: f32,
+    /// patches dug (or put back) since the water last looked: their ground changed
+    pub dug: Vec<(i64, i64)>,
+    /// spots (world x, z) to dig straight down at, a few a frame (the water test's trench)
+    pub dig_queue: Vec<[f64; 2]>,
 }
 
 impl Breakage {
@@ -129,8 +134,11 @@ impl Breakage {
     pub fn with_edits(edits: Vec<Edit>) -> Self {
         let mut b = Breakage::default();
         for e in edits {
-            let thing = if e.kind == 0 { Thing::Prop(((e.a, e.b), e.c as u32)) } else { Thing::Ground((e.a, e.b)) };
-            b.index.entry(thing).or_default().push(b.edits.len());
+            // (kind 2, hardened lava, is the water's: see water.rs)
+            if e.kind <= 1 {
+                let thing = if e.kind == 0 { Thing::Prop(((e.a, e.b), e.c as u32)) } else { Thing::Ground((e.a, e.b)) };
+                b.index.entry(thing).or_default().push(b.edits.len());
+            }
             b.edits.push(e);
         }
         b
@@ -153,6 +161,13 @@ impl Breakage {
         self.edits.push(Edit { kind, a, b, c, p, r });
     }
 
+    /// A cell of lava hardened to rock (kind 2), at its middle (world metres).
+    pub fn record_rock(&mut self, p: [f64; 3]) {
+        if self.edits.len() < MAX_EDITS {
+            self.edits.push(Edit { kind: 2, a: 0, b: 0, c: 0, p: p.map(Edit::snap), r: fluid::U });
+        }
+    }
+
     /// The dug patches' own ground material, once there is one.
     pub fn patch_material(&self) -> Option<&Handle<GroundMaterial>> {
         self.patch_mat.as_ref()
@@ -168,6 +183,16 @@ pub fn stand(bk: &Breakage, t: &Terrain, x: f64, z: f64, y: f64) -> f64 {
         return g; // (on the bridge deck, not the ground)
     }
     patch_ground(&pa.b, &pa.at, x, z, drawn).unwrap_or(pa.at.y)
+}
+
+/// The ground at (x, z) where it has been dug (the bottom of the hole), or None where it hasn't. `drawn` is the
+/// ground as the terrain draws it there.
+pub fn dug_ground(bk: &Breakage, x: f64, z: f64, drawn: f64) -> Option<f64> {
+    let pa = bk.patches.get(&patch_of(x, z))?;
+    if pa.b.whole() {
+        return None;
+    }
+    Some(patch_ground(&pa.b, &pa.at, x, z, drawn).unwrap_or(pa.at.y))
 }
 
 /// The squares the terrain leaves out round the player (the nearest 16 dug patches that are drawn), from the
@@ -572,6 +597,7 @@ fn restore(
                 pa.b.fall_caps.clear();
                 pa.dirty = true;
                 bk.patches.insert(k, pa);
+                bk.dug.push(k);
             }
         }
     }
@@ -601,6 +627,7 @@ fn dig(
     let mut thrown = Vec::new();
     let (mut flew, mut fell) = (0, 0);
     for k in keys {
+        bk.dug.push(k);
         let pa = bk.patches.entry(k).or_insert_with(|| new_patch(t, k));
         let local = [point[0] - pa.at.x, point[1] - pa.at.y, point[2] - pa.at.z].map(Edit::snap);
         let gone = pa.b.blow(local[0], local[1], local[2], r);
@@ -672,8 +699,18 @@ pub fn break_props(
         _ => false,
     };
     let taps = std::mem::take(&mut bk.taps);
-    if taps.is_empty() && !test && !dig_test {
+    if taps.is_empty() && !test && !dig_test && bk.dig_queue.is_empty() {
         return;
+    }
+    // spots queued to dig: four blows straight down at each (the dig test's hole), a few spots a frame
+    let n = bk.dig_queue.len().min(4);
+    let spots: Vec<[f64; 2]> = bk.dig_queue.drain(..n).collect();
+    for p in spots {
+        let surface = meshgen::drawn_height(t, p[0], p[1]);
+        for _ in 0..4 {
+            let bottom = stand(bk, t, p[0], p[1], surface + 1.0);
+            strike(bk, pt, &ma, &samples, &mut meshes, &mut materials, &mut commands, t, &q, &pl, [p[0], bottom + 2.0, p[1]], [0.0, -1.0, 0.0]);
+        }
     }
     let mut rays = Vec::new();
     if let Ok((cam, gt)) = cams.single() {

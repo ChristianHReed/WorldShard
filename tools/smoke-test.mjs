@@ -309,6 +309,30 @@ try {
     note(`dig a hole: ${e.message}`);
   }
 
+  // water (the voxel engine's): on a Southwest beach ten metres from the sea, the waves come in; then the game
+  // digs a trench from the player's feet to the sea (the page key "worldshard-water-test") and the sea runs in
+  try {
+    const v = { x: -1218496, z: 1022480, yaw: 3.927, pitch: -0.2, hours: 11 };
+    const req = `${Date.now()};${v.x};${v.z};${v.yaw};${v.pitch};${v.hours};0;0`;
+    await page.evaluate((r) => localStorage.setItem("worldshard-travel", r), req);
+    await page.waitForFunction((x, z) => {
+      const p = (window.wsPlayer || "").split(",").map(Number);
+      return Math.abs(p[0] - x) < 60 && Math.abs(p[1] - z) < 60;
+    }, { timeout: 180000, polling: 500 }, v.x, v.z);
+    await new Promise((r) => setTimeout(r, 14000));
+    await page.screenshot({ path: `${out}/39e-the-sea-and-waves.png` });
+    await page.evaluate(() => { window.wsWater = ""; localStorage.setItem("worldshard-water-test", String(Date.now())); });
+    await page.waitForFunction(() => !!window.wsWater, { timeout: 300000, polling: 1000 });
+    const rep = JSON.parse(await page.evaluate(() => window.wsWater));
+    await page.screenshot({ path: `${out}/39f-a-trench-to-the-sea.png` });
+    const good = rep.water && rep.wet >= 2 && rep.waves;
+    if (!good) ok = false;
+    note(`water: ${good ? "ok" : "PROBLEM"} ${JSON.stringify(rep)}; screenshots 39e-the-sea-and-waves.png, 39f-a-trench-to-the-sea.png`);
+  } catch (e) {
+    ok = false;
+    note(`water: ${e.message}`);
+  }
+
   // by now the map picture has had the whole run to draw at full quality
   try {
     await page.waitForFunction(() => !!window.wsMap, { timeout: 120000, polling: 1000 });

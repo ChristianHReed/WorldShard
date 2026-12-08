@@ -17,7 +17,8 @@
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Edit {
     /// 0: a tree, rock, bush or house (a = its cell's i, b = j, c = which thing in the cell);
-    /// 1: a patch of ground (a = patch i, b = j, c = 0)
+    /// 1: a patch of ground (a = patch i, b = j, c = 0);
+    /// 2: a cell of lava hardened to rock (p its middle, r the cell's size; a, b, c = 0)
     pub kind: u8,
     pub a: i64,
     pub b: i64,
@@ -143,7 +144,7 @@ impl SaveData {
             y: number_field(s, "y").filter(|y| y.is_finite()).unwrap_or(0.0),
             edits: number_array(s, "edits")
                 .chunks_exact(8)
-                .filter(|e| e.iter().all(|v| v.is_finite()) && (e[0] == 0.0 || e[0] == 1.0) && e[7] > 0.0 && e[7] < 10.0)
+                .filter(|e| e.iter().all(|v| v.is_finite()) && (e[0] == 0.0 || e[0] == 1.0 || e[0] == 2.0) && e[7] > 0.0 && e[7] < 10.0)
                 .take(MAX_EDITS)
                 .map(|e| Edit { kind: e[0] as u8, a: e[1] as i64, b: e[2] as i64, c: e[3] as i64, p: [e[4], e[5], e[6]], r: e[7] })
                 .collect(),
@@ -296,6 +297,9 @@ mod tests {
         assert_eq!(back.edits[0], Edit { kind: 0, a: -4512, b: 13001, c: 7, p: [0.123, 1.001, -0.5], r: 0.35 });
         assert_eq!(back.edits[1], Edit { kind: 1, a: 210_000, b: -98_765, c: 0, p: [4.0, 2.999, 3.2], r: 0.45 });
         assert!(s.to_json().contains("\"edits\":[0,-4512,13001,7,0.123,1.001,-0.5,0.35,1,210000,-98765,0,4,2.999,3.2,0.45]"));
+        // hardened lava (kind 2) comes back too
+        let rock = SaveData { edits: vec![Edit { kind: 2, a: 0, b: 0, c: 0, p: [1000.25, 3.75, -20.25], r: 0.5 }], ..s.clone() };
+        assert_eq!(SaveData::from_json(&rock.to_json()).unwrap().edits, rock.edits);
         // a save without edits (older builds) reads as none
         let old = r#"{"game":"WorldShard","v":2,"x":1,"z":2,"visited":[]}"#;
         assert!(SaveData::from_json(old).unwrap().edits.is_empty());
