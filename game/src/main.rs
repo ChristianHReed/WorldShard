@@ -310,6 +310,26 @@ struct Streamer {
     tops: Tops,
     /// when the page opened (ms), for the first view's timing
     started: f64,
+    /// how far through the dug patches (`Breakage::bare`) the grass has caught up
+    bare_seen: usize,
+}
+
+/// The grass and small-plant cells (side `cell`) over a dug patch.
+fn cells_over_patch(k: (i64, i64), cell: f64) -> Vec<(i64, i64)> {
+    let (x0, z0, c) = worldshard::breakage::patch_corner(k);
+    let mut v = Vec::new();
+    for j in (z0 / cell).floor() as i64..=((z0 + c) / cell).floor() as i64 {
+        for i in (x0 / cell).floor() as i64..=((x0 + c) / cell).floor() as i64 {
+            v.push((i, j));
+        }
+    }
+    v
+}
+
+/// Has the ground at (x, z) been dug away (so nothing grows there)?
+fn dug_away(bk: &Breakage, t: &Terrain, x: f64, z: f64) -> bool {
+    let drawn = meshgen::drawn_height(t, x, z);
+    breaking::dug_ground(bk, x, z, drawn).is_some_and(|g| g < drawn - 0.05)
 }
 
 /// Horizontal half-angle of the view, in radians (the camera's field of view is 55 degrees up and down).
@@ -390,7 +410,15 @@ enum FlyButton {
     Speed,
     /// taps break things while it is on (see breaking.rs)
     Break,
+    /// the tool in hand: hands, axe, pick or shovel (a tap takes the next)
+    Tool,
 }
+
+#[derive(Component)]
+struct ToolLabel;
+/// What has been gathered.
+#[derive(Component)]
+struct InvText;
 
 // ---------------------------------------------------------------------
 // Browser storage (desktop: a file)
@@ -692,6 +720,7 @@ fn setup(
     };
     let mut status = "New game".to_string();
     let mut edits = Vec::new();
+    let mut inv = [0u64; 3];
     let mut fly_y = None;
     let mut saved_y = f64::INFINITY;
     if let Some(save) = storage_get().and_then(|s| SaveData::from_json(&s)) {
@@ -709,6 +738,7 @@ fn setup(
             fly_y = Some(save.y);
         }
         edits = save.edits;
+        inv = save.inv;
         status = "Save loaded".to_string();
     }
     let ground = meshgen::ground_under(&world, player.x, player.z, fly_y.unwrap_or(saved_y));
@@ -761,6 +791,13 @@ fn setup(
         Node { position_type: PositionType::Absolute, top: Val::Px(56.0), left: Val::Px(12.0), ..default() },
         StatusText,
     ));
+    commands.spawn((
+        Text::new(""),
+        TextFont { font_size: FontSize::Px(13.0), ..default() },
+        TextColor(ink.with_alpha(0.85)),
+        Node { position_type: PositionType::Absolute, top: Val::Px(74.0), left: Val::Px(12.0), ..default() },
+        InvText,
+    ));
     let compass_row = commands
         .spawn(Node {
             position_type: PositionType::Absolute,
@@ -787,7 +824,7 @@ fn setup(
     let help = if quality.name == "full" {
         "WASD / arrows move | hold mouse button and drag to look | Shift run | Space jump\n\
          Fly (testing): F or the Fly button | E / Q up and down | R changes speed\n\
-         Break: B or the Break button, then click a tree, bush or rock\n\
+         Break: B or the Break button, then click a tree, bush, rock or the ground; T changes the tool\n\
          Phone: drag on the left to move (push far to run), drag on the right to look"
     } else {
         "Drag on the left to move (push far to run)\nDrag on the right to look\nBreak: tap the button, then tap a tree or rock"
@@ -816,6 +853,7 @@ fn setup(
         (FlyButton::Down, "Down"),
         (FlyButton::Speed, "x300"),
         (FlyButton::Break, "Break"),
+        (FlyButton::Tool, "Hands"),
     ] {
         let b = commands
             .spawn((
@@ -842,6 +880,9 @@ fn setup(
         if kind == FlyButton::Speed {
             commands.entity(text).insert(SpeedLabel);
         }
+        if kind == FlyButton::Tool {
+            commands.entity(text).insert(ToolLabel);
+        }
     }
 
     commands.insert_resource(SaveState {
@@ -854,7 +895,9 @@ fn setup(
         status,
     });
     // what was broken and dug, put back as the player comes near it (see breaking.rs)
-    commands.insert_resource(Breakage::with_edits(edits));
+    let mut bk = Breakage::with_edits(edits);
+    bk.inv = inv;
+    commands.insert_resource(bk);
     commands.insert_resource(player);
     commands.insert_resource(Kinds(PropKinds::build()));
     commands.insert_resource(empty_model_assets());
@@ -1120,9 +1163,20 @@ fn stream_world(
     q: Res<Quality>,
     mut st: ResMut<Streamer>,
     win: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    bk: Res<Breakage>,
 ) {
     let t = &w.0;
     let first = !st.ready;
+    // ground dug since last time: the grass over it is grown again without the dug-out tufts
+    while st.bare_seen < bk.bare.len() {
+        let k = bk.bare[st.bare_seen];
+        st.bare_seen += 1;
+        for c in cells_over_patch(k, GRASS_CELL) {
+            if let Some(Some(e)) = st.grass.remove(&c) {
+                commands.entity(e).despawn();
+            }
+        }
+    }
     let ground = meshgen::ground_under(t, pl.x, pl.z, pl.y);
     let above = pl.y - ground;
     if st.started == 0.0 {
@@ -1227,7 +1281,7 @@ fn stream_world(
         if st.grass.contains_key(&(i, j)) {
             continue;
         }
-        let e = meshgen::grass_cell(t, i, j).map(|m| {
+        let e = meshgen::grass_cell_except(t, i, j, &|x, z| dug_away(&bk, t, x, z)).map(|m| {
             let (x, z) = ((i as f64 + 0.5) * GRASS_CELL, (j as f64 + 0.5) * GRASS_CELL);
             spawn_anchored(&mut commands, &mut assets, Anchor { x, y: 0.0, z }, vec![(m, mats.plants.clone())])
         });
@@ -1520,6 +1574,8 @@ struct Plants {
     detail: HashMap<(i64, i64), Option<Entity>>,
     materials: HashMap<(&'static str, Tint), Handle<StandardMaterial>>,
     ready: bool,
+    /// how far through the dug patches (`Breakage::bare`) the small plants have caught up
+    bare_seen: usize,
 }
 
 /// Spawns real models for `placements` under one anchored entity.
@@ -1580,9 +1636,20 @@ fn stream_plants(
     server: Res<AssetServer>,
     mips: Res<MipDone>,
     win: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    bk: Res<Breakage>,
 ) {
     let t = &w.0;
     let first = !pt.ready;
+    // ground dug since last time: the small plants over it go
+    while pt.bare_seen < bk.bare.len() {
+        let k = bk.bare[pt.bare_seen];
+        pt.bare_seen += 1;
+        for c in cells_over_patch(k, DETAIL_CELL) {
+            if let Some(Some(e)) = pt.detail.remove(&c) {
+                commands.entity(e).despawn();
+            }
+        }
+    }
     pt.ready = true;
     let ground = meshgen::ground_under(t, pl.x, pl.z, pl.y);
     let above = pl.y - ground;
@@ -1680,7 +1747,8 @@ fn stream_plants(
         if pt.detail.contains_key(&c) {
             continue;
         }
-        let list = meshgen::detail_placements(t, c.0, c.1);
+        let (dcx, dcz) = ((c.0 as f64 + 0.5) * DETAIL_CELL, (c.1 as f64 + 0.5) * DETAIL_CELL);
+        let list: Vec<Placement> = meshgen::detail_placements(t, c.0, c.1).into_iter().filter(|p| !dug_away(&bk, t, dcx + p.pos[0] as f64, dcz + p.pos[2] as f64)).collect();
         let mut seen = HashSet::new();
         let mut waiting = false;
         for p in &list {
@@ -2039,6 +2107,7 @@ fn update_hud(
     save: Res<SaveState>,
     mut buttons: Query<(&FlyButton, &mut BackgroundColor)>,
     mode: Res<BreakMode>,
+    bk: Res<Breakage>,
     mut texts: ParamSet<(
         Query<&mut Text, With<ClockText>>,
         Query<&mut Text, With<StatusText>>,
@@ -2046,6 +2115,8 @@ fn update_hud(
         Query<(&mut Text, &mut TextColor), With<BannerTitle>>,
         Query<(&mut Text, &mut TextColor), With<BannerSub>>,
         Query<&mut Text, With<SpeedLabel>>,
+        Query<&mut Text, With<ToolLabel>>,
+        Query<&mut Text, With<InvText>>,
     )>,
 ) {
     let ground = meshgen::ground_under(&w.0, pl.x, pl.z, pl.y);
@@ -2098,12 +2169,39 @@ fn update_hud(
             t.0 = s;
         }
     }
+    if let Ok(mut t) = texts.p6().single_mut() {
+        let s = bk.tool.name();
+        if t.0 != s {
+            t.0 = s.to_string();
+        }
+    }
+    if let Ok(mut t) = texts.p7().single_mut() {
+        // litres gathered (shown once there is any)
+        let parts: Vec<String> = worldshard::breakage::Stuff::ALL
+            .iter()
+            .filter(|s| bk.inv[**s as usize] > 0)
+            .map(|s| format!("{} {}", s.name(), litres(bk.inv[*s as usize])))
+            .collect();
+        let s = parts.join("  ");
+        if t.0 != s {
+            t.0 = s;
+        }
+    }
     for (b, mut bg) in &mut buttons {
         let on = (pl.fly && *b == FlyButton::Toggle) || (mode.on && *b == FlyButton::Break);
         let want = if on { Color::srgba(0.85, 0.62, 0.2, 0.75) } else { Color::srgba(0.05, 0.07, 0.12, 0.55) };
         if bg.0 != want {
             bg.0 = want;
         }
+    }
+}
+
+/// "740 L", "12.5 m³".
+fn litres(l: u64) -> String {
+    if l >= 10_000 {
+        format!("{:.1} m³", l as f64 / 1000.0)
+    } else {
+        format!("{l} L")
     }
 }
 
@@ -2142,6 +2240,7 @@ fn autosave(time: Res<Time>, pl: Res<Player>, bk: Res<Breakage>, mut save: ResMu
         fly: pl.fly,
         y: pl.y,
         edits: bk.edits().to_vec(),
+        inv: bk.inv,
     };
     save.status = if storage_set(&data.to_json()) {
         format!("Saved - Day {} {}", pl.day, clock_text(pl.hours))

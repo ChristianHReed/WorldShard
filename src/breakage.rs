@@ -455,6 +455,78 @@ pub fn march(from: [f64; 3], dir: [f64; 3], reach: f64, step: f64, solid: impl F
     None
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Gathering and tools (first pass, 2026-12-08)
+// ---------------------------------------------------------------------------------------------------------------
+
+/// What a thing is made of, for gathering (the save keeps wood, stone and soil in that order).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stuff {
+    Wood = 0,
+    Stone = 1,
+    Soil = 2,
+}
+
+impl Stuff {
+    pub const ALL: [Stuff; 3] = [Stuff::Wood, Stuff::Stone, Stuff::Soil];
+    pub fn name(self) -> &'static str {
+        ["Wood", "Stone", "Soil"][self as usize]
+    }
+    /// From a flying piece's tag (1 + the stuff; 0 is untagged).
+    pub fn from_tag(tag: u8) -> Option<Stuff> {
+        Stuff::ALL.get((tag as usize).checked_sub(1)?).copied()
+    }
+    pub fn tag(self) -> u8 {
+        self as u8 + 1
+    }
+}
+
+/// The tools to hand. Until there is crafting the player starts with all three.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Tool {
+    #[default]
+    Hands,
+    Axe,
+    Pick,
+    Shovel,
+}
+
+impl Tool {
+    pub const ALL: [Tool; 4] = [Tool::Hands, Tool::Axe, Tool::Pick, Tool::Shovel];
+    pub fn name(self) -> &'static str {
+        ["Hands", "Axe", "Pick", "Shovel"][self as usize]
+    }
+    /// What it is made for.
+    pub fn best_for(self) -> Option<Stuff> {
+        match self {
+            Tool::Hands => None,
+            Tool::Axe => Some(Stuff::Wood),
+            Tool::Pick => Some(Stuff::Stone),
+            Tool::Shovel => Some(Stuff::Soil),
+        }
+    }
+    /// The next one along (the Tool button cycles through them).
+    pub fn next(self) -> Tool {
+        Tool::ALL[(self as usize + 1) % Tool::ALL.len()]
+    }
+}
+
+/// How big a blow is, as a share of a full one: the right tool full size, another tool a little less, bare
+/// hands much less (so hands work, and tools are faster).
+pub fn blow_scale(tool: Tool, stuff: Stuff) -> f64 {
+    match tool.best_for() {
+        None => 0.6,
+        Some(s) if s == stuff => 1.0,
+        Some(_) => 0.8,
+    }
+}
+
+/// Litres of stuff in a piece that reaches `r` metres from its middle: a rough guess, a third of the cube round
+/// it, and at least one.
+pub fn piece_litres(r: f64) -> u64 {
+    ((2.0 * r).powi(3) * 0.33 * 1000.0).round().max(1.0) as u64
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -702,4 +774,20 @@ mod tests {
         // beyond the grid: its edge
         assert!((g.height(1000.0, -5.0) - (18.0 * 0.5 + 1.25)).abs() < 1e-5);
     }
+
+    #[test]
+    fn tools_cut_their_own_stuff_best_and_hands_work_slowest() {
+        for stuff in Stuff::ALL {
+            let best = Tool::ALL.iter().copied().max_by(|a, b| blow_scale(*a, stuff).total_cmp(&blow_scale(*b, stuff))).unwrap();
+            assert_eq!(best.best_for(), Some(stuff));
+            assert!(blow_scale(Tool::Hands, stuff) > 0.0);
+            assert!(Tool::ALL.iter().all(|&t| blow_scale(Tool::Hands, stuff) <= blow_scale(t, stuff)));
+            assert_eq!(Stuff::from_tag(stuff.tag()), Some(stuff));
+        }
+        assert_eq!(Stuff::from_tag(0), None);
+        assert_eq!(Tool::Shovel.next(), Tool::Hands);
+        assert_eq!(piece_litres(0.0), 1);
+        assert_eq!(piece_litres(0.5), 330);
+    }
+
 }

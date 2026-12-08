@@ -1443,6 +1443,11 @@ pub const GRASS_CELL: f64 = 32.0;
 /// Tufts of grass for one cell, coloured from the ground under them.
 /// Positions are relative to the cell's centre.
 pub fn grass_cell(t: &Terrain, ci: i64, cj: i64) -> Option<MeshData> {
+    grass_cell_except(t, ci, cj, &|_, _| false)
+}
+
+/// The same, leaving out the tufts where `gone(x, z)` (world metres) says the ground has been dug away.
+pub fn grass_cell_except(t: &Terrain, ci: i64, cj: i64, gone: &dyn Fn(f64, f64) -> bool) -> Option<MeshData> {
     let (x0, z0) = (ci as f64 * GRASS_CELL, cj as f64 * GRASS_CELL);
     let (ox, oz) = (x0 + GRASS_CELL / 2.0, z0 + GRASS_CELL / 2.0);
     if ox.hypot(oz) > LAND_R {
@@ -1471,6 +1476,9 @@ pub fn grass_cell(t: &Terrain, ci: i64, cj: i64) -> Option<MeshData> {
             let q = r.next();
             let tall = r.next() as f32;
             let rot = r.next() as f32 * std::f32::consts::TAU;
+            if gone(x0 + gx, z0 + gz) {
+                continue;
+            }
             let (fi, fj) = (gx / cell, gz / cell);
             let (ii, jj) = ((fi.floor() as usize).min(L - 2), (fj.floor() as usize).min(L - 2));
             let (u, w) = (fi - ii as f64, fj - jj as f64);

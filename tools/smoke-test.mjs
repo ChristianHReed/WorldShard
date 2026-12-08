@@ -305,6 +305,23 @@ try {
     note(`dig a hole: ${e.message}`);
   }
 
+  // gathering: with the shovel, the game digs out the foot of the nearest standing tree so it topples, then
+  // walks along it, picking up the pieces (the page key "worldshard-gather-test")
+  try {
+    await page.evaluate(() => { window.wsGather = ""; localStorage.setItem("worldshard-gather-test", String(Date.now())); });
+    await new Promise((r) => setTimeout(r, 7000));
+    await page.screenshot({ path: `${out}/39g-a-tree-toppling.png` });
+    await page.waitForFunction(() => !!window.wsGather, { timeout: 240000, polling: 1000 });
+    const rep = JSON.parse(await page.evaluate(() => window.wsGather));
+    await page.screenshot({ path: `${out}/39h-gathered.png` });
+    const good = rep.tree && rep.toppled && rep.wood > 0;
+    if (!good) ok = false;
+    note(`gather: ${good ? "ok" : "PROBLEM"} ${JSON.stringify(rep)}; screenshots 39g-a-tree-toppling.png, 39h-gathered.png`);
+  } catch (e) {
+    ok = false;
+    note(`gather: ${e.message}`);
+  }
+
   // water (the voxel engine's): on a Southwest beach ten metres from the sea, the waves come in; then the game
   // digs a trench from the player's feet to the sea (the page key "worldshard-water-test") and the sea runs in
   try {

@@ -246,3 +246,34 @@ fn chunks_fly_settle_shatter_and_fade() {
     assert!(ch.bits.is_empty(), "all faded after their life");
     assert_eq!(ch.tris, 0);
 }
+
+/// (Additions: gathering) Pieces carry the tag set when they were made, also when they split, and pieces lying
+/// still near a point can be picked up, keeping the triangle count right.
+#[test]
+fn pieces_keep_their_tag_and_can_be_picked_up() {
+    let sh = Arc::new(shell_of(g("tree.in"), 0, 0.1, None, None));
+    let mut b = Breakable::new(sh.clone());
+    let at = Placement::new(5.0, 0.0, -3.0, 0.3);
+    let gone = b.blow(0.1, 0.8, 0.05, 0.22);
+    let mut ch = Chunks::new(Box::new(|_x, _z| 0.0), f64::NEG_INFINITY, 1500, 60000, 11.0);
+    ch.tag = 3;
+    ch.throw_pieces(&gone, sh.stride, &at, 30.0, 1.5, Some(60.0), Cubes::Shell(&sh));
+    b.blow_in([-0.4, 1.0, -0.4], [0.4, 1.2, 0.4], &|_x, y, _z| (1.0..=1.2).contains(&y));
+    let falling = b.collapse();
+    let fc = b.fall_caps.clone();
+    ch.drop(&falling, sh.stride, &at, 0.5, 1.1, &fc, Some(&sh), Some(60.0));
+    for _ in 0..600 {
+        ch.step(1.0 / 60.0);
+    }
+    assert!(ch.bits.iter().all(|b| b.tag == 3), "split pieces keep the tag");
+    let still = ch.bits.iter().filter(|b| b.still).count();
+    assert!(still > 0, "some lie still");
+    let before = ch.bits.len();
+    let got = ch.collect(5.0, 0.0, -3.0, 6.0);
+    assert!(!got.is_empty() && got.iter().all(|&(t, r)| t == 3 && r > 0.0));
+    assert_eq!(ch.bits.len(), before - got.len());
+    let tris: i64 = ch.bits.iter().map(|b| (b.t.len() / 21) as i64).sum();
+    assert_eq!(tris, ch.tris, "the triangle count is kept right");
+    // nothing is picked up far away
+    assert!(ch.collect(500.0, 0.0, 500.0, 2.0).is_empty());
+}
