@@ -34,8 +34,8 @@ use worldshard::places::{places, MapImage};
 use worldshard::save::{SaveData, STORAGE_KEY};
 use worldshard::sky::{clock_rate, clock_text, sun_state};
 use worldshard::tiles::{self, Eye, Horizon, Stamp, Tops};
-use worldshard::worldgen::terrain::WALL_R;
-use worldshard::worldgen::Terrain;
+use worldshard::world::WALL_R;
+use worldshard::world::Terrain;
 
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::JsValue;
@@ -94,7 +94,7 @@ impl Quality {
                 .map_or(false, |v| v == "lite");
             let phone = iw.min(ih) < 700.0;
             if lite {
-                return Quality { scale: Some(dpr.min(0.75)), split_k: 0.6, prop_radius: 200.0, near_radius: 50.0, detail_radius: 0.0, grass_radius: 0.0, msaa: false, shadow_distance: 0.0, cascades: 1, shadow_map: 512, view: 2_600_000.0, name: "lite" };
+                return Quality { scale: Some(dpr.min(0.75)), split_k: 0.6, prop_radius: 200.0, near_radius: 50.0, detail_radius: 0.0, grass_radius: 0.0, msaa: false, shadow_distance: 0.0, cascades: 1, shadow_map: 512, view: 1_300_000.0, name: "lite" };
             }
             if phone {
                 return Quality { scale: Some(dpr.min(1.0)), split_k: 0.8, prop_radius: 320.0, near_radius: 70.0, detail_radius: 30.0, grass_radius: 40.0, msaa: true, shadow_distance: 160.0, cascades: 1, shadow_map: 1024, view: lod::DEFAULT_VIEW, name: "phone" };
@@ -138,8 +138,10 @@ struct Kinds(PropKinds);
 
 /// Haze that is thick near the ground and thins with height: distant
 /// lowlands fade into the sky while far summits stay visible.
-const HAZE_DENSITY: f32 = 2.8e-6;
-const HAZE_SCALE_HEIGHT: f32 = 8000.0;
+/// (twice as thick and half as high as for the full-size world, so far land fades the same way at half the
+/// distance; near by the difference is too small to see)
+const HAZE_DENSITY: f32 = 5.6e-6;
+const HAZE_SCALE_HEIGHT: f32 = 4000.0;
 
 /// Terrain material: standard lighting plus the height haze (haze.wesl).
 /// All in one uniform block: WebGL2 allows only 14 per shader and Bevy's
@@ -647,7 +649,7 @@ fn setup(
     let wall = commands.spawn((Anchor { x: 0.0, y: 0.0, z: 0.0 }, Transform::default(), Visibility::default())).id();
     commands.spawn((Mesh3d(meshes.add(wall_mesh)), MeshMaterial3d(sky_mats.wall.clone()), wall_aabb, NotShadowCaster, ChildOf(wall)));
     // the sky dome; it surrounds everything, so it must not cast a shadow
-    let (sky_mesh, sky_aabb) = to_mesh(meshgen::sky_dome(15_000_000.0));
+    let (sky_mesh, sky_aabb) = to_mesh(meshgen::sky_dome(7_500_000.0));
     commands.spawn((Mesh3d(meshes.add(sky_mesh)), MeshMaterial3d(sky_mats.dome.clone()), sky_aabb, Transform::default(), SkyDome, NotShadowCaster));
     commands.insert_resource(sky_mats);
 
@@ -751,7 +753,7 @@ fn setup(
     let mut cam = commands.spawn((
         Camera3d::default(),
         if quality.msaa && !switched_off("msaa") { Msaa::Sample4 } else { Msaa::Off },
-        Projection::Perspective(PerspectiveProjection { fov: 55f32.to_radians(), near: 0.3, far: 30_000_000.0, ..default() }),
+        Projection::Perspective(PerspectiveProjection { fov: 55f32.to_radians(), near: 0.3, far: 15_000_000.0, ..default() }),
         Transform::from_xyz(0.0, player.y as f32, 0.0),
         DistanceFog {
             color: Color::srgb(0.72, 0.82, 0.93),
@@ -1045,7 +1047,7 @@ fn move_player(
         pl.z += (-cy * cp * fz + sy * fx) * speed * dt;
         pl.y += (sp * fz + up_down) * speed * dt;
         let g = meshgen::ground_under(t, pl.x, pl.z, pl.y);
-        pl.y = pl.y.clamp(g + 2.0, 3_000_000.0);
+        pl.y = pl.y.clamp(g + 2.0, 1_500_000.0);
         clamp_to_wall(&mut pl, &mut banner);
     } else {
         let s = t.sample(pl.x, pl.z);
@@ -1196,7 +1198,7 @@ fn stream_world(
         if moved {
             // flying high, nothing much is hidden: no horizon
             let c = eye.settled();
-            st.next_horizon = (above < 300.0).then(|| Horizon::start([c.x, c.y, c.z], lod::view_distance_with(above, q.view).min(600_000.0)));
+            st.next_horizon = (above < 300.0).then(|| Horizon::start([c.x, c.y, c.z], lod::view_distance_with(above, q.view).min(300_000.0)));
             // (the last horizon stands in until the new one is ready, unless it was seen from far off: after
             // fast travel, say)
             let far_off = st.horizon.as_ref().is_some_and(|h| {
@@ -2335,7 +2337,7 @@ fn apply_settings(
         let Some((k, v)) = part.split_once('=') else { continue };
         let Ok(v) = v.trim().parse::<f64>() else { continue };
         match k.trim() {
-            "view" => nq.view = (v * 1000.0).clamp(300_000.0, 11_000_000.0),
+            "view" => nq.view = (v * 1000.0).clamp(150_000.0, 5_500_000.0),
             "detail" => nq.split_k = (d.split_k * v).clamp(0.3, 2.0),
             "trees" => {
                 nq.prop_radius = v.clamp(60.0, 2_000.0);
@@ -2412,7 +2414,7 @@ fn web_bridge(
     if !b.map_sent {
         let budget = (time.delta_secs() as f64 * 150.0).clamp(8.0, 400.0);
         let start = now_ms();
-        let m = b.map.get_or_insert_with(|| MapImage::new(320, 1_750_000.0));
+        let m = b.map.get_or_insert_with(|| MapImage::new(320, worldshard::places::MAP_HALF));
         while !m.done() && now_ms() - start < budget {
             m.build_rows(t, 2);
         }

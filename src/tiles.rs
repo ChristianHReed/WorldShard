@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::f64::consts::{PI, TAU};
 
 use crate::lod::{self, NodeKey, MAX_LEVEL};
-use crate::worldgen::terrain::Terrain;
+use crate::world::Terrain;
 
 /// A tile's side, in metres: the finest terrain chunk.
 pub const TILE: f64 = 256.0;
@@ -367,7 +367,7 @@ mod tests {
         let mut tops = Tops::default();
         for yaw in [0.0, 1.7, 3.5] {
             let eye = eye_at(&t, x, z, yaw).settled();
-            let h = Horizon::new(&t, [eye.x, eye.y, eye.z], 400_000.0);
+            let h = Horizon::new(&t, [eye.x, eye.y, eye.z], 200_000.0);
             let (keys, n_view) = select(&t, &eye, 1.0, lod::DEFAULT_VIEW, Some(&h), &mut tops);
             let old = lod::select_kv([eye.x, eye.y, eye.z], eye.above, 1.0, lod::DEFAULT_VIEW);
             let lv = |v: &[NodeKey]| (0..=MAX_LEVEL).map(|l| v.iter().filter(|k| k.level == l).count()).collect::<Vec<_>>();
@@ -375,7 +375,8 @@ mod tests {
             assert!(keys.len() < old.len() * 9 / 10, "yaw {yaw}: {} chunks (was {})", keys.len(), old.len());
             // behind the player the land is coarser: fewer chunks there than before
             let behind = |v: &[NodeKey]| v.iter().filter(|k| k.size() >= 1024.0 && k.size() <= 32_768.0 && !eye.sees(k, 0.1)).count();
-            assert!(behind(&keys) * 2 <= behind(&old) + 4, "behind: {} (was {})", behind(&keys), behind(&old));
+            // (about half; 55% at the half-size world's spawn)
+            assert!(behind(&keys) * 5 <= behind(&old) * 3, "behind: {} (was {})", behind(&keys), behind(&old));
             assert!(n_view > 0 && n_view < keys.len());
             for k in &keys[..n_view] {
                 assert!(eye.sees(k, 0.1));
@@ -401,7 +402,7 @@ mod tests {
         // far beyond a high ridge seen from low ground, and the same square from far above
         let (x, z) = spawn_point();
         let eye = eye_at(&t, x, z, 0.0);
-        let h = Horizon::new(&t, [eye.x, eye.y, eye.z], 400_000.0);
+        let h = Horizon::new(&t, [eye.x, eye.y, eye.z], 200_000.0);
         let mut hidden = 0;
         let mut total = 0;
         for l in [12u8, 13, 14] {
@@ -417,7 +418,7 @@ mod tests {
                 }
             }
         }
-        let high = Horizon::new(&t, [eye.x, eye.y + 20_000.0, eye.z], 400_000.0);
+        let high = Horizon::new(&t, [eye.x, eye.y + 10_000.0, eye.z], 200_000.0);
         let mut hidden_high = 0;
         for l in [12u8, 13, 14] {
             let s = NodeKey { level: l, ix: 0, iz: 0 }.size();
@@ -431,7 +432,7 @@ mod tests {
                 }
             }
         }
-        println!("hidden from the spawn: {hidden} of {total}; from 20 km up: {hidden_high}");
+        println!("hidden from the spawn: {hidden} of {total}; from 10 km up: {hidden_high}");
         assert!(hidden_high <= hidden);
         assert_eq!(hidden_high, 0);
     }

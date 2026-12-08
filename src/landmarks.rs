@@ -182,7 +182,7 @@ pub fn falls_mesh(falls: &[Fall], origin: (f64, f64)) -> MeshData {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::worldgen::terrain::Terrain;
+    use crate::world::Terrain;
 
     #[test]
     fn landmarks_are_built() {

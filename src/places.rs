@@ -3,7 +3,7 @@
 
 use crate::meshgen::spawn_point;
 use crate::worldgen::island::{pol, REGIONS};
-use crate::worldgen::terrain::Terrain;
+use crate::world::{Terrain, S};
 
 /// A named place on the map.
 #[derive(Clone, Debug)]
@@ -52,7 +52,7 @@ fn needles_spot(t: &Terrain) -> Option<(f64, f64)> {
     let c = t.needles.first()?;
     for k in 0..48 {
         let a = k as f64 / 48.0 * std::f64::consts::TAU;
-        for d in [2_400.0, 3_200.0, 4_000.0, 1_600.0] {
+        for d in [2_400.0, 3_200.0, 4_000.0, 1_600.0].map(|d| d * S) {
             let (x, z) = (c.x + a.cos() * d, c.z + a.sin() * d);
             let s = t.sample(x, z);
             if s.water.is_none() && s.h > 2.0 && s.h < 40.0 && t.needles.iter().all(|nd| (x - nd.x).hypot(z - nd.z) > nd.r * 2.5) {
@@ -72,13 +72,13 @@ fn region_spot(t: &Terrain, k: usize, centre_deg: f64) -> Option<(f64, f64)> {
         let r = if step % 2 == 0 { 210.0 + step as f64 * 4.0 } else { 210.0 - step as f64 * 4.0 };
         for off in [0.0, 6.0, -6.0, 12.0, -12.0] {
             let (mx, my) = pol(centre_deg + off, r);
-            let (x, z) = crate::worldgen::terrain::to_world(mx, my);
+            let (x, z) = crate::world::to_world(mx, my);
             let s = t.sample(x, z);
-            if s.water.is_some() || s.h < 5.0 || s.glow > 0.0 || s.region as usize != k || s.shore < 20_000.0 {
+            if s.water.is_some() || s.h < 5.0 || s.glow > 0.0 || s.region as usize != k || s.shore < 20_000.0 * S {
                 continue;
             }
             let slope = (t.height(x + 20.0, z) - t.height(x - 20.0, z)).abs() + (t.height(x, z + 20.0) - t.height(x, z - 20.0)).abs();
-            if s.h < 3_000.0 && slope < 12.0 {
+            if s.h < 3_000.0 * S && slope < 12.0 {
                 return Some((x, z));
             }
             fallback.get_or_insert((x, z));
@@ -94,7 +94,7 @@ fn helens_rim(t: &Terrain) -> (f64, f64) {
     for a in 0..72 {
         let ang = a as f64 / 72.0 * std::f64::consts::TAU;
         for k in 0..12 {
-            let d = 4_000.0 + k as f64 * 1_500.0;
+            let d = (4_000.0 + k as f64 * 1_500.0) * S;
             let (x, z) = (cx + ang.cos() * d, cz + ang.sin() * d);
             let h = t.height(x, z);
             if h > best.0 {
@@ -119,7 +119,10 @@ pub struct MapImage {
 
 /// Contour lines on the map (metres): closer together low down, farther
 /// apart up the giants, so both the hills and the giants read.
-const CONTOURS: [f64; 10] = [250.0, 500.0, 1_000.0, 2_000.0, 4_000.0, 8_000.0, 16_000.0, 32_000.0, 64_000.0, 128_000.0];
+/// (the full-size world's contour heights, scaled with it, so the map looks the same)
+const CONTOURS: [f64; 10] = [250.0 * S, 500.0 * S, 1_000.0 * S, 2_000.0 * S, 4_000.0 * S, 8_000.0 * S, 16_000.0 * S, 32_000.0 * S, 64_000.0 * S, 128_000.0 * S];
+/// How far the map reaches either side of the centre.
+pub const MAP_HALF: f64 = 1_750_000.0 * S;
 
 /// A stronger key colour per region, so the regions stand apart on the map.
 const MAP_TINT: [[f32; 3]; 6] = [
@@ -184,14 +187,14 @@ impl MapImage {
                 }
                 if let Some(level) = s.water {
                     // water: deeper is darker
-                    let depth = ((level - s.h) / 1500.0).clamp(0.0, 1.0) as f32;
+                    let depth = ((level - s.h) / (1500.0 * S)).clamp(0.0, 1.0) as f32;
                     c = [0.16 - 0.08 * depth, 0.38 - 0.16 * depth, 0.55 - 0.15 * depth];
                 } else {
                     // light from the north-west; the scale keeps the giants readable
                     let slope = ((h - hl) + (h - hu)) / step;
                     let mut shade = (1.0 + slope.clamp(-4.0, 4.0) * 0.45).clamp(0.5, 1.45) as f32;
                     if s.canyon {
-                        shade *= 1.0 - 0.45 * (-s.h / 45_000.0).clamp(0.0, 1.0) as f32;
+                        shade *= 1.0 - 0.45 * (-s.h / (45_000.0 * S)).clamp(0.0, 1.0) as f32;
                     }
                     c = [c[0] * shade, c[1] * shade, c[2] * shade];
                 }
@@ -228,13 +231,9 @@ impl MapImage {
                 }
             }
         }
-        for rv in &t.rivers {
-            let p = &rv.path;
-            for k in 1..p.pts.len() {
-                if p.s[k] > p.coast_s {
-                    break;
-                }
-                self.line(p.pts[k - 1], p.pts[k], [0.22, 0.46, 0.66], 0.85);
+        for p in t.river_lines() {
+            for k in 1..p.len() {
+                self.line(p[k - 1], p[k], [0.22, 0.46, 0.66], 0.85);
             }
         }
         let [a, b] = t.bridge.ends();
@@ -278,7 +277,7 @@ mod tests {
     #[test]
     fn map_draws_all_rows() {
         let t = Terrain::new();
-        let mut m = MapImage::new(16, 1_750_000.0);
+        let mut m = MapImage::new(16, MAP_HALF);
         while !m.done() {
             m.build_rows(&t, 5);
         }

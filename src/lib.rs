@@ -15,4 +15,5 @@ pub mod save;
 pub mod tiles;
 pub mod sky;
 pub mod voxel;
+pub mod world;
 pub mod worldgen;

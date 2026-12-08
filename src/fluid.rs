@@ -114,7 +114,7 @@ const FLAG: f64 = 4.0;
 
 impl Sampler {
     /// Covering the square from (x0, z0), `size` metres across.
-    pub fn new(t: &crate::worldgen::Terrain, x0: f64, z0: f64, size: f64) -> Sampler {
+    pub fn new(t: &crate::world::Terrain, x0: f64, z0: f64, size: f64) -> Sampler {
         let cell = crate::meshgen::finest_cell();
         let o = -crate::lod::ROOT_SIZE / 2.0;
         let gi = ((x0 - o) / cell).floor() as i64;

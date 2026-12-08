@@ -172,8 +172,9 @@ fn wall_colour(rel: vec3<f32>, wy: f32) -> vec3<f32> {
     let wx = rel.x + sky.cam.x * 1000.0;
     let wz = rel.z + sky.cam.z * 1000.0;
     let ang = atan2(wz, wx);
+    // (in the full-size world's km: the wall is half size, and looks the same)
     let u = ang * 10940.0;          // km along the wall
-    let v = wy / 1000.0;            // km up
+    let v = wy / 500.0;             // km up
     let drift = sky.sun_col.w * 0.002;
     let p = vec2<f32>((u + drift) / 160.0, v / 120.0);
     let n = fbm(p, 5);

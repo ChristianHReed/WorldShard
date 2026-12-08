@@ -9,7 +9,7 @@
 use crate::lod::{NodeKey, CHUNK_N};
 use crate::worldgen::island::{pol, EX, EY};
 use crate::worldgen::noise::{sm, Noise, Rng};
-use crate::worldgen::terrain::*;
+use crate::world::*;
 
 #[derive(Clone, Default, Debug)]
 pub struct MeshData {
@@ -89,7 +89,7 @@ pub fn sea_colour(depth: f32) -> [f32; 3] {
     let deep = [0.04, 0.22, 0.42];
     let mut c = mix3(shallow, mid, sm(0.0, 8.0, depth as f64) as f32);
     c = mix3(c, deep, sm(8.0, 120.0, depth as f64) as f32);
-    c = mix3(c, [0.03, 0.14, 0.30], sm(400.0, 3000.0, depth as f64) as f32);
+    c = mix3(c, [0.03, 0.14, 0.30], sm(400.0 * S, 3000.0 * S, depth as f64) as f32);
     mix3(c, [0.93, 0.97, 0.96], (1.0 - sm(0.1, 0.9, depth as f64) as f32) * 0.65)
 }
 
@@ -297,9 +297,9 @@ pub fn ground_look(s: &Sample, hl: f64, hr: f64, hu: f64, hd: f64, cell: f64) ->
     let mut steep_rock = 0.0f32;
     if s.h > 0.0 && !s.canyon && s.rock < 0.5 {
         // high up, rock shows through the snow on gentler slopes too
-        let high = sm(3800.0, 4800.0, s.h) as f32;
+        let high = sm(3800.0 * S, 4800.0 * S, s.h) as f32;
         // the rocky North shows bare rock on gentler slopes too
-        let steep_low = if s.region == 0 && s.h > 400.0 {
+        let steep_low = if s.region == 0 && s.h > 400.0 * S {
             1.0 - sm(0.72, 0.93, nrm[1] as f64) as f32
         } else {
             1.0 - sm(0.62, 0.86, nrm[1] as f64) as f32
@@ -958,7 +958,7 @@ fn choose_prop(s: &Sample, q: f64, pick: f64, size: f64) -> Option<(u16, f64, Ti
     use model::*;
     let fm = s.forest as f64;
     let v = |base: u16, n: u16| base + ((pick * 997.0) as u16 % n);
-    if s.h > 4600.0 {
+    if s.h > 4600.0 * S {
         return (q < 0.02).then(|| (v(ROCK, 3), 0.8 + size * 2.0, Tint::Normal));
     }
     // bare rock: cliff faces, spires
@@ -1280,7 +1280,7 @@ pub fn detail_placements(t: &Terrain, ci: i64, cj: i64) -> Vec<Placement> {
             let (q, pick, size) = (r.next(), r.next(), r.next());
             let rot = r.next() as f32 * std::f32::consts::TAU;
             let (s, h) = lat.at(gx, gz);
-            if s.water.is_some() || s.glow > 0.0 || (s.h < 2.0 && !s.canyon) || s.shore < 20.0 || s.h > 4300.0 || on_deck(t, x0 + gx, z0 + gz) || near_outpost(t, x0 + gx, z0 + gz) {
+            if s.water.is_some() || s.glow > 0.0 || (s.h < 2.0 && !s.canyon) || s.shore < 20.0 || s.h > 4300.0 * S || on_deck(t, x0 + gx, z0 + gz) || near_outpost(t, x0 + gx, z0 + gz) {
                 continue;
             }
             let v = |base: u16, n: u16| base + ((pick * 997.0) as u16 % n);
@@ -1497,7 +1497,7 @@ pub fn grass_cell_except(t: &Terrain, ci: i64, cj: i64, gone: &dyn Fn(f64, f64) 
                 0 => 0.12,
                 _ => 0.0,
             };
-            let dens = base_density * (1.0 - sm(3600.0, 4300.0, s.h)) * sm(30.0, 80.0, s.shore) * (1.0 - s.forest as f64 * 0.5);
+            let dens = base_density * (1.0 - sm(3600.0 * S, 4300.0 * S, s.h)) * sm(30.0, 80.0, s.shore) * (1.0 - s.forest as f64 * 0.5);
             if q > dens || s.water.is_some() || s.glow > 0.0 || s.wet > 0.3 || (s.h < 2.0 && !s.canyon) {
                 continue;
             }
@@ -1534,7 +1534,7 @@ pub fn grass_cell_except(t: &Terrain, ci: i64, cj: i64, gone: &dyn Fn(f64, f64) 
 /// Height of the Cloudwall's main body (its towers rise higher). Tall
 /// enough to stand a few degrees above the horizon from anywhere on the
 /// island, about 9,400 km away.
-pub const CLOUDWALL_TOP: f64 = 700_000.0;
+pub const CLOUDWALL_TOP: f64 = 700_000.0 * S;
 
 /// The Cloudwall: a towering ring of cloud at the edge of the Rim Sea,
 /// billowing in and out, its top rising into great towers here and there.
@@ -1543,18 +1543,19 @@ pub fn cloudwall_mesh() -> MeshData {
     let mut r = Rng::new(5150);
     let noise = Noise::new(&mut r);
     const SEG: usize = 1440;
-    let rows: [f64; 9] = [-5_000.0, 20_000.0, 70_000.0, 150_000.0, 250_000.0, 370_000.0, 500_000.0, 620_000.0, CLOUDWALL_TOP];
+    // (heights and sizes in the full-size world's metres, scaled with it)
+    let rows: [f64; 9] = [-5_000.0, 20_000.0, 70_000.0, 150_000.0, 250_000.0, 370_000.0, 500_000.0, 620_000.0, CLOUDWALL_TOP / S].map(|y| y * S);
     let mut m = MeshData::default();
     for s in 0..=SEG {
         let a = s as f64 / SEG as f64 * std::f64::consts::TAU;
         let (ca, sa) = (a.cos(), a.sin());
         let tower = noise.fbm(ca * 18.0 + 3.0, sa * 18.0, 4);
-        let top_extra = 320_000.0 * (tower + 0.15).max(0.0) + 90_000.0 * noise.fbm(ca * 70.0 + 9.0, sa * 70.0, 3);
+        let top_extra = (320_000.0 * (tower + 0.15).max(0.0) + 90_000.0 * noise.fbm(ca * 70.0 + 9.0, sa * 70.0, 3)) * S;
         for (k, &y) in rows.iter().enumerate() {
             let t = k as f64 / (rows.len() - 1) as f64;
             let lump = noise.fbm(ca * 40.0 + k as f64 * 0.37, sa * 40.0, 4);
             let yy = y + top_extra * t * t;
-            let rr = CLOUD_R + 160_000.0 * lump * (0.3 + t) - 120_000.0 * t;
+            let rr = CLOUD_R + (160_000.0 * lump * (0.3 + t) - 120_000.0 * t) * S;
             m.positions.push([(ca * rr) as f32, yy as f32, (sa * rr) as f32]);
             m.normals.push(norm3([-(ca as f32), 0.4 * t as f32, -(sa as f32)]));
             m.colors.push([1.0, 1.0, 1.0, 1.0]);
@@ -1687,17 +1688,17 @@ mod tests {
         let t = Terrain::new();
         let b = &t.bridge;
         // a chunk deep in the canyon beside the bridge is land, with detail channels
-        let (x, z) = b.from_deck(0.0, 2_000.0);
-        let keys = lod::select([x, -40_000.0, z], 1.7);
+        let (x, z) = b.from_deck(0.0, 1_000.0);
+        let keys = lod::select([x, -20_000.0, z], 1.7);
         let c = build_chunk(&t, keys[0]);
         let tm = c.terrain.expect("canyon floor");
         assert_eq!(tm.uvs.len(), tm.positions.len());
-        assert!(tm.positions.iter().any(|p| p[1] < -30_000.0));
+        assert!(tm.positions.iter().any(|p| p[1] < -15_000.0));
         assert!(c.water.is_none(), "no sea in the canyon");
         // standing on the deck, and the parapets keep you on it
         let (dx, dz) = b.from_deck(-1_000.0, 0.0);
         assert_eq!(stand_height(&t, dx, dz, b.deck_y + 1.7), b.deck_y);
-        assert!(stand_height(&t, dx, dz, -30_000.0) < -30_000.0);
+        assert!(stand_height(&t, dx, dz, -15_000.0) < -15_000.0);
         let (ox, oz) = b.from_deck(-1_000.0, 80.0);
         let (kx, kz) = keep_on_deck(&t, dx, dz, ox, oz, b.deck_y);
         assert!(b.deck_at(kx, kz).is_some());

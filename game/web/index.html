@@ -372,7 +372,7 @@
 <div id="settings-panel" class="panel" hidden>
   <div class="panel-head"><span>SETTINGS</span><button id="settings-close">Close</button></div>
   <div class="rows">
-    <div class="row"><label for="s-view">Land view distance <b id="v-view"></b></label><input id="s-view" type="range" min="300" max="11000" step="100"></div>
+    <div class="row"><label for="s-view">Land view distance <b id="v-view"></b></label><input id="s-view" type="range" min="150" max="5500" step="50"></div>
     <div class="row"><label for="s-detail">Land detail <b id="v-detail"></b></label><input id="s-detail" type="range" min="0.4" max="1.6" step="0.05"></div>
     <div class="row"><label for="s-trees">Trees and rocks <b id="v-trees"></b></label><input id="s-trees" type="range" min="100" max="1500" step="20"></div>
     <div class="row"><label for="s-plants">Grass and small plants <b id="v-plants"></b></label><input id="s-plants" type="range" min="0" max="120" step="4"></div>
@@ -875,7 +875,7 @@
       // the big peaks
       for (const [x, z, h] of data.peaks) {
         const [px, py] = toPx(x, z);
-        const s = (h > 150000 ? 9 : 6) * k * (h > 200000 ? 1.4 : 1);
+        const s = (h > 75000 ? 9 : 6) * k * (h > 100000 ? 1.4 : 1);
         cx.beginPath(); cx.moveTo(px, py - s); cx.lineTo(px + s * 0.9, py + s * 0.6); cx.lineTo(px - s * 0.9, py + s * 0.6); cx.closePath();
         cx.fillStyle = "#f4f1ea"; cx.strokeStyle = "#3a3a40"; cx.lineWidth = 1.5 * k; cx.fill(); cx.stroke();
       }

@@ -9,6 +9,10 @@
 //! eight numbers each (see [`Edit`]), so the world is put back the same way when the save is opened. Older
 //! builds ignore the field.
 //!
+//! Version 3 is the half-size world (2026-12-08). Older saves still open: the player is moved to the same
+//! spot on the half-size island (and to half the height when flying); their breakage is dropped, because the
+//! things it was done to are different sizes now. What they gathered is kept.
+//!
 //! Hand-written (no serde) so the library stays dependency-free.
 
 /// One blow that broke something or dug the ground: which thing, the middle of the ball knocked out (in the
@@ -91,7 +95,7 @@ impl SaveData {
             .map(|e| format!("{},{},{},{},{},{},{},{}", e.kind, e.a, e.b, e.c, num(e.p[0]), num(e.p[1]), num(e.p[2]), num(e.r)))
             .collect();
         format!(
-            "{{\"game\":\"WorldShard\",\"v\":2,\"fly\":{},\"y\":{:.1},\"x\":{:.2},\"z\":{:.2},\"yaw\":{:.4},\"pitch\":{:.4},\"hours\":{:.3},\"day\":{},\"visited\":[{}],\"playSec\":{:.0},\"savedAt\":{:.0},\"inv\":[{},{},{}],\"edits\":[{}]}}",
+            "{{\"game\":\"WorldShard\",\"v\":3,\"fly\":{},\"y\":{:.1},\"x\":{:.2},\"z\":{:.2},\"yaw\":{:.4},\"pitch\":{:.4},\"hours\":{:.3},\"day\":{},\"visited\":[{}],\"playSec\":{:.0},\"savedAt\":{:.0},\"inv\":[{},{},{}],\"edits\":[{}]}}",
             self.fly,
             if self.fly { self.y } else { 0.0 },
             self.x,
@@ -124,11 +128,13 @@ impl SaveData {
                 return None;
             }
         }
-        // v1 saves come from the small first version of the world: move them
-        // to the same spot on the full-size island
-        let scale = match number_field(s, "v")? as i64 {
-            1 => crate::worldgen::terrain::METRES_PER_PX / 4.0,
-            2 => 1.0,
+        // v1 saves come from the small first version of the world, v2 saves from the full-size island: move
+        // them to the same spot on the half-size one (their breakage doesn't fit it, so it is dropped)
+        let v = number_field(s, "v")? as i64;
+        let scale = match v {
+            1 => crate::world::METRES_PER_PX / 4.0,
+            2 => crate::world::S,
+            3 => 1.0,
             _ => return None,
         };
         let x = number_field(s, "x")? * scale;
@@ -147,8 +153,8 @@ impl SaveData {
             play_sec: number_field(s, "playSec").unwrap_or(0.0),
             saved_at: number_field(s, "savedAt").unwrap_or(0.0),
             fly: s.contains("\"fly\":true"),
-            y: number_field(s, "y").filter(|y| y.is_finite()).unwrap_or(0.0),
-            edits: number_array(s, "edits")
+            y: number_field(s, "y").filter(|y| y.is_finite()).unwrap_or(0.0) * if v == 2 { scale } else { 1.0 },
+            edits: if v < 3 { Vec::new() } else { number_array(s, "edits") }
                 .chunks_exact(8)
                 .filter(|e| e.iter().all(|v| v.is_finite()) && (0.0..=3.0).contains(&e[0]) && e[0].fract() == 0.0 && e[7] > 0.0 && e[7] < 10.0)
                 .take(MAX_EDITS)
@@ -315,7 +321,7 @@ mod tests {
         let rock = SaveData { edits: vec![Edit { kind: 2, a: 0, b: 0, c: 0, p: [1000.25, 3.75, -20.25], r: 0.5 }], ..s.clone() };
         assert_eq!(SaveData::from_json(&rock.to_json()).unwrap().edits, rock.edits);
         // a save without edits (older builds) reads as none
-        let old = r#"{"game":"WorldShard","v":2,"x":1,"z":2,"visited":[]}"#;
+        let old = r#"{"game":"WorldShard","v":3,"x":1,"z":2,"visited":[]}"#;
         assert!(SaveData::from_json(old).unwrap().edits.is_empty());
         // ... and nothing gathered
         assert_eq!(SaveData::from_json(old).unwrap().inv, [0, 0, 0]);
@@ -324,14 +330,28 @@ mod tests {
         assert_eq!(SaveData::from_json(&fell.to_json()).unwrap().edits, fell.edits);
     }
 
+    /// A save from the full-size island opens at the same spot on the half-size one, without its breakage.
+    #[test]
+    fn moves_full_size_saves() {
+        let v2 = r#"{"game":"WorldShard","v":2,"fly":true,"y":3000.0,"x":-905738.5,"z":522928,"yaw":0.5,"hours":10,"day":2,"visited":["Southwest"],"playSec":99,"inv":[5,6,7],"edits":[0,1,2,3,0,0,0,0.5,1,4,5,0,1,1,1,0.4]}"#;
+        let s = SaveData::from_json(v2).unwrap();
+        assert!((s.x - -452_869.25).abs() < 0.01 && (s.z - 261_464.0).abs() < 0.01);
+        assert!(s.fly && (s.y - 1500.0).abs() < 0.01);
+        assert!(s.edits.is_empty());
+        assert_eq!((s.inv, s.day, s.visited.len()), ([5, 6, 7], 2, 1));
+        // and a new save says it is for the half-size world
+        assert!(s.to_json().contains("\"v\":3"));
+        assert_eq!(SaveData::from_json(&s.to_json()).unwrap().x, s.x);
+    }
+
     #[test]
     fn reads_prototype_quick_save() {
         let js = r#"{"v":1,"x":-803.5,"z":464,"yaw":1.0472,"pitch":-0.05,"hours":9.25,"day":1,"visited":["Southwest"],"playSec":12,"savedAt":1763420000000}"#;
         let s = SaveData::from_json(js).unwrap();
         assert_eq!(s.visited, vec!["Southwest".to_string()]);
         assert_eq!(s.day, 1);
-        // moved to the full-size island
-        assert!((s.x - -803.5 * crate::worldgen::terrain::METRES_PER_PX / 4.0).abs() < 1.0);
+        // moved to the same spot on the half-size island
+        assert!((s.x - -803.5 * crate::worldgen::terrain::METRES_PER_PX / 8.0).abs() < 1.0);
         assert!(!s.fly);
     }
 
@@ -339,6 +359,6 @@ mod tests {
     fn rejects_other_files() {
         assert!(SaveData::from_json("hello").is_none());
         assert!(SaveData::from_json(r#"{"game":"Other","v":1,"x":1,"z":2}"#).is_none());
-        assert!(SaveData::from_json(r#"{"game":"WorldShard","v":3,"x":1,"z":2}"#).is_none());
+        assert!(SaveData::from_json(r#"{"game":"WorldShard","v":4,"x":1,"z":2}"#).is_none());
     }
 }

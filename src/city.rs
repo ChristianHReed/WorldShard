@@ -217,14 +217,15 @@ pub fn blocks(lots: &[Lot]) -> Vec<Block> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::worldgen::terrain::Terrain;
+    use crate::world::Terrain;
 
     #[test]
     fn city_fills_the_deck_without_overlaps() {
         let t = Terrain::new();
         let lots = &t.city;
         let houses: Vec<&Lot> = lots.iter().filter(|l| (l.kind as usize) < HOUSE_KINDS).collect();
-        assert!(houses.len() > 4_000, "{} houses", houses.len());
+        // (half the full-size world's 8,000 or so: the bridge is half as long)
+        assert!(houses.len() > 3_000, "{} houses", houses.len());
         // all on the deck
         for l in lots {
             assert!(t.bridge.deck_at(l.x, l.z).is_some(), "{l:?}");

@@ -7,7 +7,7 @@
 use crate::city::{self, BUILDINGS, HOUSE_KINDS};
 use crate::meshgen::{house_box, lin3, MeshData, Tint};
 use crate::worldgen::borders::BridgeSite;
-use crate::worldgen::terrain::Terrain;
+use crate::world::Terrain;
 
 /// Thickness of the deck slab under the streets.
 pub const SLAB: f64 = 45.0;
@@ -143,11 +143,12 @@ pub fn bridge_meshes(t: &Terrain) -> BridgeMeshes {
             f.face([[u0, bot, -hw], [u1, bot, -hw], [u1, bot, hw], [u0, bot, hw]], [0.5, 0.47, 0.43]);
         }
 
-        // the great arch, its feet sunk into the canyon walls
+        // the great arch, its feet sunk into the canyon walls (as thick as the full-size world's, scaled with
+        // the canyon; its width across the deck stays)
         let s = b.spring_half;
         let crown_top = bot;
-        let crown_bot = crown_top - 320.0;
-        let foot_top = b.spring_y + 1_400.0;
+        let crown_bot = crown_top - 320.0 * crate::world::S;
+        let foot_top = b.spring_y + 1_400.0 * crate::world::S;
         let arch_bot = move |u: f64| crown_bot - (crown_bot - b.spring_y) * (u / s).powi(2);
         let arch_top = move |u: f64| crown_top - (crown_top - foot_top) * (u / s).powi(2);
         let arch_w = move |u: f64| 62.0 + 58.0 * (u / s).powi(2);
