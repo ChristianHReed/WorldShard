@@ -14,11 +14,10 @@ pub const MAX_LEVEL: u8 = 17;
 pub const CHUNK_N: usize = 32;
 
 /// Grid cells per side for a chunk: big, distant chunks use fewer.
-/// (2026-12-08, first pass: far land as simpler shapes: 16 cells from 8 km chunks, 8 from 131 km.)
+/// (2026-12-08, first pass: far land as simpler shapes, 16 cells from 8 km chunks up. Eight cells on the
+/// biggest chunks was tried and made the island blocky seen from high up.)
 pub fn chunk_n(k: &NodeKey) -> usize {
-    if k.size() >= 131_072.0 {
-        CHUNK_N / 4
-    } else if k.size() >= 8_192.0 {
+    if k.size() >= 8_192.0 {
         CHUNK_N / 2
     } else {
         CHUNK_N
