@@ -866,6 +866,11 @@ impl Waves {
         (blend(&self.eta), blend(&self.vel))
     }
 
+    /// The still sea's depth at a node (up to 3 m: deeper reads as 3).
+    pub fn depth(&self, i: i64, k: i64) -> f64 {
+        self.c2[(k * self.n + i) as usize] / G
+    }
+
     /// Is the node wet (sea)?
     pub fn wet(&self, i: i64, k: i64) -> bool {
         self.c2[(k * self.n + i) as usize] > 0.0

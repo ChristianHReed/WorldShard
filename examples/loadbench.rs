@@ -23,6 +23,34 @@ fn main() {
     let t0 = Instant::now();
     let t = Terrain::new();
     println!("terrain made: {:.0} ms", t0.elapsed().as_secs_f64() * 1e3);
+    if std::env::args().any(|a| a == "beach") {
+        // land a few metres from the open sea, near the Southwest beach scene, facing the sea
+        let (bx, bz) = (-1218486.0, 1022431.0);
+        let mut best = None;
+        for r in 0..200 {
+            for a in 0..32 {
+                let ang = a as f64 / 32.0 * std::f64::consts::TAU;
+                let (x, z) = (bx + ang.cos() * r as f64 * 10.0, bz + ang.sin() * r as f64 * 10.0);
+                let s = t.sample(x, z);
+                if s.water.is_none() && s.h > 0.3 && s.h < 1.5 && !s.river {
+                    // the sea within 12 m, in some direction
+                    for b in 0..16 {
+                        let bb = b as f64 / 16.0 * std::f64::consts::TAU;
+                        let (sx, sz) = (x + bb.sin() * 10.0, z - bb.cos() * 10.0);
+                        let s2 = t.sample(sx, sz);
+                        if s2.water == Some(0.0) && !s2.river && meshgen::drawn_height(&t, sx, sz) < -0.6 {
+                            best = Some((x, z, bb, s.h));
+                            break;
+                        }
+                    }
+                }
+                if best.is_some() { break; }
+            }
+            if best.is_some() { break; }
+        }
+        println!("beach spot: {best:?}");
+        return;
+    }
     if std::env::args().any(|a| a == "costs") {
         let (x, z) = meshgen::spawn_point();
         let a = Instant::now();
@@ -51,7 +79,7 @@ fn main() {
             None
         };
         let spots = [
-            ("beach", Some((-1218486.0, 1022431.0))),
+            ("beach", Some((-1218496.0, 1022480.0))),
             ("river", Some((-1058754.0, 33900.0))),
             ("lava", find(&|s| s.glow > 0.5)),
         ];

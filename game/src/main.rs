@@ -43,6 +43,8 @@ use wasm_bindgen::JsValue;
 mod breaking;
 use breaking::{BreakMode, Breakage, PropPart, TexSamples};
 
+mod water;
+
 // Pulled in only to switch on browser randomness for Bevy's dependencies.
 #[cfg(target_arch = "wasm32")]
 use {getrandom as _, getrandom02 as _};
@@ -170,8 +172,14 @@ struct HazeUniform {
     /// how high each hole goes (4 a vec4): above it (the bridge deck) is kept
     holes_top: [Vec4; 4],
     /// x: how many holes; y: 1 on the dug patches' own material (which
-    /// doesn't leave them out)
+    /// doesn't leave them out); z: what this material draws (0 ground,
+    /// 1 voxel water, 2 the world's water, 3 lava, 4 the waves' surface)
     holes_n: Vec4,
+    /// the waves' field (x0, z0, x1, z1 from the camera): the world's flat
+    /// sea leaves it out, as the waves draw the sea there
+    waves: Vec4,
+    /// the sky overhead (linear), for the water's reflections
+    sky: Vec4,
 }
 
 /// The sky dome and the Cloudwall: their own shader (sky.wesl).
@@ -230,11 +238,42 @@ impl MaterialExtension for Haze {
 
 type GroundMaterial = ExtendedMaterial<StandardMaterial, Haze>;
 
+/// A water (see-through, both sides) or lava material: the terrain's, whose uniform `sky_and_light` copies in
+/// each frame with the mode set.
+fn water_material(see_through: bool) -> GroundMaterial {
+    GroundMaterial {
+        base: StandardMaterial {
+            base_color: Color::WHITE,
+            alpha_mode: if see_through { AlphaMode::Blend } else { AlphaMode::Opaque },
+            double_sided: true,
+            cull_mode: None,
+            fog_enabled: false,
+            ..default()
+        },
+        extension: Haze { u: HazeUniform {
+            color: Vec4::ONE,
+            params: Vec4::ZERO,
+            sun_dir: Vec4::new(0.5, 0.7, 0.3, 0.0),
+            sun_col: Vec4::ONE,
+            mist: Vec4::ZERO,
+            mist_col: Vec4::ONE,
+            peaks: [Vec4::ZERO; 24],
+            detail: Vec4::ZERO,
+            holes: [Vec4::ZERO; 16],
+            holes_top: [Vec4::ZERO; 4],
+            holes_n: Vec4::ZERO,
+            waves: Vec4::ZERO,
+            sky: Vec4::ONE,
+        } },
+    }
+}
+
 #[derive(Resource)]
 struct Mats {
     ground: Handle<GroundMaterial>,
-    water: Handle<StandardMaterial>,
-    lava: Handle<StandardMaterial>,
+    /// the world's water and lava: the terrain's material in a water mode (see haze.wesl)
+    water: Handle<GroundMaterial>,
+    lava: Handle<GroundMaterial>,
     plants: Handle<StandardMaterial>,
 }
 
@@ -438,6 +477,7 @@ fn main() {
         .insert_resource(Banner::default())
         .insert_resource(TouchState::default())
         .insert_resource(Streamer::default())
+        .init_resource::<water::WaterZone>()
         .insert_resource(Plants::default())
         .insert_resource(MipDone::default())
         .insert_resource(TexSamples::default())
@@ -468,7 +508,7 @@ fn main() {
         .add_systems(Update, log_memory)
         .add_systems(
             Update,
-            (breaking::break_input, breaking::break_props, breaking::update_broken, breaking::step_flying)
+            (breaking::break_input, breaking::break_props, breaking::update_broken, breaking::step_flying, water::run_water)
                 .chain()
                 .after(stream_plants)
                 .before(place_relative),
@@ -549,15 +589,12 @@ fn setup(
                 holes: [Vec4::ZERO; 16],
                 holes_top: [Vec4::ZERO; 4],
                 holes_n: Vec4::ZERO,
+                waves: Vec4::ZERO,
+                sky: Vec4::new(0.3, 0.5, 0.9, 1.0),
             } },
         }),
-        water: materials.add(StandardMaterial {
-            base_color: Color::WHITE,
-            perceptual_roughness: 0.08,
-            reflectance: 0.45,
-            ..default()
-        }),
-        lava: materials.add(StandardMaterial { base_color: Color::WHITE, unlit: true, ..default() }),
+        water: ground_materials.add(water_material(true)),
+        lava: ground_materials.add(water_material(false)),
         plants: materials.add(StandardMaterial {
             base_color: Color::WHITE,
             perceptual_roughness: 0.85,
@@ -822,6 +859,14 @@ fn setup(
     commands.insert_resource(Kinds(PropKinds::build()));
     commands.insert_resource(empty_model_assets());
     commands.insert_resource(RegionLoad::default());
+    // the voxel water's materials (see water.rs); hardened lava is drawn like dug ground
+    let rock = ground_materials.get(&mats.ground).cloned().expect("the ground material");
+    commands.insert_resource(water::WaterMats {
+        voxel: ground_materials.add(water_material(true)),
+        waves: ground_materials.add(water_material(true)),
+        lava: ground_materials.add(water_material(false)),
+        rock: ground_materials.add(rock),
+    });
     commands.insert_resource(mats);
     commands.insert_resource(GameWorld(world));
 }
@@ -1141,14 +1186,13 @@ fn stream_world(
             break;
         }
         let c = meshgen::build_chunk(t, *k);
-        let mut parts = Vec::new();
-        if let Some(m) = c.water {
-            parts.push((m, mats.water.clone()));
+        let e = spawn_anchored(&mut commands, &mut assets, Anchor { x: c.origin[0], y: 0.0, z: c.origin[1] }, Vec::new());
+        for (m, mat) in [(c.water, &mats.water), (c.lava, &mats.lava)] {
+            if let Some(m) = m.filter(|m| !m.is_empty()) {
+                let (mesh, aabb) = to_mesh(m);
+                commands.spawn((Mesh3d(assets.add(mesh)), MeshMaterial3d(mat.clone()), aabb, NotShadowCaster, ChildOf(e)));
+            }
         }
-        if let Some(m) = c.lava {
-            parts.push((m, mats.lava.clone()));
-        }
-        let e = spawn_anchored(&mut commands, &mut assets, Anchor { x: c.origin[0], y: 0.0, z: c.origin[1] }, parts);
         if let Some(m) = c.terrain {
             let (mesh, aabb) = to_mesh(m);
             commands.spawn((Mesh3d(assets.add(mesh)), MeshMaterial3d(mats.ground.clone()), aabb, ChildOf(e)));
@@ -1853,6 +1897,8 @@ fn sky_and_light(
     sky_mats: Res<SkyMats>,
     q: Res<Quality>,
     bk: Res<Breakage>,
+    wz: Res<water::WaterZone>,
+    wm: Res<water::WaterMats>,
 ) {
     let s = sun_state(pl.hours);
     clear.0 = rgb(s.sky_col);
@@ -1939,6 +1985,20 @@ fn sky_and_light(
         if let (Some(ext), Some(mut pm)) = (ext, ground_materials.get_mut(h)) {
             pm.extension = ext;
             pm.extension.u.holes_n.y = 1.0;
+        }
+    }
+    // the water and lava: the same uniform, each in its mode. The world's water and lava leave out the dug
+    // squares (the voxel water draws there) and the world's sea the waves' field; the voxel water, lava, rock
+    // and waves keep them
+    if let Some(mut ext) = ground_materials.get(&mats.ground).map(|g| g.extension.clone()) {
+        ext.u.sky = { let z = lin(rgb(s.sky_col)) * 0.72; Vec4::new(z.x, z.y, z.z, 1.0) };
+        ext.u.waves = wz.wave_rect.map_or(Vec4::ZERO, |r| Vec4::new((r[0] - pl.x) as f32, (r[1] - pl.z) as f32, (r[2] - pl.x) as f32, (r[3] - pl.z) as f32));
+        for (h, mode, keep) in [(&mats.water, 2.0, 0.0), (&mats.lava, 3.0, 0.0), (&wm.voxel, 1.0, 1.0), (&wm.waves, 4.0, 1.0), (&wm.lava, 3.0, 1.0), (&wm.rock, 0.0, 1.0)] {
+            if let Some(mut m) = ground_materials.get_mut(h) {
+                m.extension = ext.clone();
+                m.extension.u.holes_n.y = keep;
+                m.extension.u.holes_n.z = mode;
+            }
         }
     }
 

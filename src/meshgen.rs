@@ -54,7 +54,7 @@ fn lin(c: f32) -> f32 {
     c.max(0.0).powf(2.2)
 }
 #[inline]
-pub(crate) fn lin3(c: [f32; 3]) -> [f32; 4] {
+pub fn lin3(c: [f32; 3]) -> [f32; 4] {
     [lin(c[0]), lin(c[1]), lin(c[2]), 1.0]
 }
 fn mix3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
@@ -83,7 +83,7 @@ pub(crate) fn norm3(v: [f32; 3]) -> [f32; 3] {
 // Water colours
 // ---------------------------------------------------------------------
 
-fn sea_colour(depth: f32) -> [f32; 3] {
+pub fn sea_colour(depth: f32) -> [f32; 3] {
     let shallow = [0.42, 0.84, 0.80];
     let mid = [0.13, 0.52, 0.66];
     let deep = [0.04, 0.22, 0.42];
@@ -122,6 +122,7 @@ pub fn build_chunk(t: &Terrain, key: NodeKey) -> ChunkMeshes {
         let c = lin3(sea_colour(4000.0));
         let mut w = MeshData::default();
         w.quad([[-h, 0.0, -h], [h, 0.0, -h], [-h, 0.0, h], [h, 0.0, h]], [0.0, 1.0, 0.0], [c; 4]);
+        w.uvs.extend_from_slice(&[[4000.0, 0.0]; 4]);
         out.water = Some(w);
         return out;
     }
@@ -233,6 +234,7 @@ pub fn build_chunk(t: &Terrain, key: NodeKey) -> ChunkMeshes {
                 let lake = level > 0.5;
                 let mut p = [[0f32; 3]; 4];
                 let mut c = [[0f32; 4]; 4];
+                let mut uv = [[0f32; 2]; 4];
                 for (k, &(a, b)) in corners.iter().enumerate() {
                     let lv = s_at(a, b).water.unwrap_or(level);
                     let mut q = local(a, b);
@@ -240,8 +242,11 @@ pub fn build_chunk(t: &Terrain, key: NodeKey) -> ChunkMeshes {
                     p[k] = q;
                     let depth = (lv - h_at(a, b)).max(0.0) as f32;
                     c[k] = lin3(if lake { lake_colour(depth) } else { sea_colour(depth) });
+                    // for the water shader: how deep (how clear it looks) and how fast it runs (rivers)
+                    uv[k] = [depth, if s_at(a, b).river { 0.45 } else { 0.0 }];
                 }
                 wm.quad(p, [0.0, 1.0, 0.0], c);
+                wm.uvs.extend_from_slice(&uv);
             }
             // glowing lava only on detailed chunks (from afar it is in the ground colour)
             if cell <= 64.0 && corners.iter().any(|&(a, b)| s_at(a, b).glow > 0.03) {
