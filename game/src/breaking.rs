@@ -26,10 +26,11 @@ use worldshard::breakage::{
     broken_meshes, debris_mesh, ground_patch, march, patch_corner, patch_ground, patch_meshes, patch_of, prop_shell, ray_hit, smin_for, HeightGrid,
     PartMesh, TexSample, STRIDE,
 };
+use worldshard::breakage::{blow_scale, piece_litres, Stuff, Tool};
 use worldshard::fluid;
 use worldshard::meshgen::{self, model, PropKind, Tint, MODELS, PROP_CELL};
 use worldshard::save::{Edit, MAX_EDITS};
-use worldshard::voxel::shell::{prepare, Breakable, Chunks, Cubes, Place, Shell};
+use worldshard::voxel::shell::{place, prepare, Breakable, Chunks, Cubes, Place, Shell};
 use worldshard::worldgen::Terrain;
 
 use crate::{now_ms, page_get, page_set_text, plant_material, to_mesh, Anchor, FlyButton, GameWorld, GroundMaterial, Mats, ModelAssets, Plants, Player, Quality};
@@ -49,6 +50,7 @@ const PATCH_KEEP: f64 = 160.0;
 const TEST_KEY: &str = "worldshard-break-test";
 /// The page key the smoke test sets to dig a hole in front of the player.
 const DIG_KEY: &str = "worldshard-dig-test";
+const GATHER_KEY: &str = "worldshard-gather-test";
 
 /// A small copy of each texture, kept when its mipmaps are made, for the colours of cut faces and pieces.
 #[derive(Resource, Default)]
@@ -119,6 +121,10 @@ pub struct Breakage {
     hide: bool,
     test: String,
     dig_test: String,
+    /// the gathering test: its key, the tree's foot, when it started (on `sim`'s clock), what had been gathered
+    /// before, and which step it is on
+    gather_test: String,
+    gather: Option<([f64; 3], f64, [u64; 3], u8, Key)>,
     /// every blow so far, in order (saved), and each thing's blows
     edits: Vec<Edit>,
     index: HashMap<Thing, Vec<usize>>,
@@ -127,6 +133,13 @@ pub struct Breakage {
     pub dug: Vec<(i64, i64)>,
     /// spots (world x, z) to dig straight down at, a few a frame (the water test's trench)
     pub dig_queue: Vec<[f64; 2]>,
+    /// every patch dug, in order: the grass and small plants there go (each reader keeps its own place in it)
+    pub bare: Vec<(i64, i64)>,
+    /// what has been gathered (litres of wood, stone, soil; saved), and the tool in hand
+    pub inv: [u64; 3],
+    pub tool: Tool,
+    /// the flying pieces' own time (seconds): they keep their pace when frames are slow, and the tests go by it
+    pub sim: f64,
 }
 
 impl Breakage {
@@ -134,9 +147,9 @@ impl Breakage {
     pub fn with_edits(edits: Vec<Edit>) -> Self {
         let mut b = Breakage::default();
         for e in edits {
-            // (kind 2, hardened lava, is the water's: see water.rs)
-            if e.kind <= 1 {
-                let thing = if e.kind == 0 { Thing::Prop(((e.a, e.b), e.c as u32)) } else { Thing::Ground((e.a, e.b)) };
+            // (kind 2, hardened lava, is the water's: see water.rs; kind 3 is a tree that toppled)
+            if e.kind != 2 {
+                let thing = if e.kind == 1 { Thing::Ground((e.a, e.b)) } else { Thing::Prop(((e.a, e.b), e.c as u32)) };
                 b.index.entry(thing).or_default().push(b.edits.len());
             }
             b.edits.push(e);
@@ -159,6 +172,15 @@ impl Breakage {
         };
         self.index.entry(thing).or_default().push(self.edits.len());
         self.edits.push(Edit { kind, a, b, c, p, r });
+    }
+
+    /// A tree that toppled when its foot was dug out (kind 3).
+    fn record_topple(&mut self, key: Key, foot: [f64; 3]) {
+        if self.edits.len() < MAX_EDITS {
+            let thing = Thing::Prop(key);
+            self.index.entry(thing).or_default().push(self.edits.len());
+            self.edits.push(Edit { kind: 3, a: key.0 .0, b: key.0 .1, c: key.1 as i64, p: foot.map(Edit::snap), r: 1.0 });
+        }
     }
 
     /// A cell of lava hardened to rock (kind 2), at its middle (world metres).
@@ -236,9 +258,15 @@ pub fn break_input(
         if *i == Interaction::Pressed && *b == FlyButton::Break {
             mode.on = !mode.on;
         }
+        if *i == Interaction::Pressed && *b == FlyButton::Tool {
+            bk.tool = bk.tool.next();
+        }
     }
     if keys.just_pressed(KeyCode::KeyB) {
         mode.on = !mode.on;
+    }
+    if keys.just_pressed(KeyCode::KeyT) {
+        bk.tool = bk.tool.next();
     }
     let now = time.elapsed_secs_f64();
     let ui_busy = ui.iter().any(|i| *i != Interaction::None);
@@ -356,6 +384,90 @@ struct Strike {
     fell: usize,
     flew: usize,
     blows: u32,
+    /// the patches dug (digging)
+    dug: Vec<(i64, i64)>,
+}
+
+/// What a model is made of, for gathering and for which tool cuts it best.
+fn stuff_of(m: u16) -> Stuff {
+    match MODELS.get(m as usize).and_then(|k| k.far) {
+        Some(PropKind::Rock) | Some(PropKind::House) | Some(PropKind::Mine) => Stuff::Stone,
+        _ => Stuff::Wood,
+    }
+}
+
+/// Pieces lie this long once broken off, for gathering (seconds).
+const PIECE_LIFE: f64 = 60.0;
+
+/// Trees standing on ground just dug out from under them fall over (and stay fallen: edit kind 3).
+#[allow(clippy::too_many_arguments)]
+fn topple_over_holes(
+    bk: &mut Breakage,
+    pt: &mut Plants,
+    ma: &ModelAssets,
+    samples: &TexSamples,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    commands: &mut Commands,
+    t: &Terrain,
+    q: &Quality,
+    pl: &Player,
+    dug: &[(i64, i64)],
+) {
+    let mut fall: Vec<(Key, meshgen::Placement, [f64; 3])> = Vec::new();
+    for &k in dug {
+        let (x0, z0, c) = patch_corner(k);
+        for (&cell, list) in pt.placements.iter() {
+            if !pt.near.contains_key(&cell) {
+                continue;
+            }
+            let (cx, cz) = ((cell.0 as f64 + 0.5) * PROP_CELL, (cell.1 as f64 + 0.5) * PROP_CELL);
+            for (i, p) in list.iter().enumerate() {
+                let tree = matches!(MODELS.get(p.model as usize).and_then(|m| m.far), Some(PropKind::Broad) | Some(PropKind::Pine) | Some(PropKind::Dead));
+                let foot = [cx + p.pos[0] as f64, p.pos[1] as f64, cz + p.pos[2] as f64];
+                if !tree || foot[0] < x0 || foot[0] >= x0 + c || foot[2] < z0 || foot[2] >= z0 + c {
+                    continue;
+                }
+                let key = (cell, i as u32);
+                if fall.iter().any(|f| f.0 == key) {
+                    continue;
+                }
+                // dug out: the ground right under its foot is well below it
+                if stand(bk, t, foot[0], foot[2], foot[1] + 1.0) < foot[1] - 0.45 {
+                    fall.push((key, *p, foot));
+                }
+            }
+        }
+    }
+    for (key, p, foot) in fall {
+        if bk.broken.get(&key).is_some_and(|b| b.b.pieces.is_empty()) {
+            continue; // (already down)
+        }
+        let Some(shell) = shell_for(bk, p.model, ma, meshes, materials, &mut pt.materials, samples) else { continue };
+        let at = Place { x: foot[0], y: foot[1], z: foot[2], yaw: p.rot as f64, scale: p.scale as f64 };
+        let surf = {
+            let br = bk.broken.entry(key).or_insert_with(|| Broken { b: Breakable::new(shell.clone()), model: p.model, tint: p.tint, at, entity: None, dirty: false });
+            let s = br.b.surface();
+            br.b.pieces.clear();
+            br.b.blows = br.b.blows.max(1);
+            br.dirty = true;
+            s
+        };
+        bk.hide = true;
+        bk.record_topple(key, foot);
+        let h = MODELS[p.model as usize].height as f64 * p.scale as f64;
+        let f = flying_frame(bk, commands, meshes, materials, t, q, pl, foot);
+        let rel = Place { x: at.x - f.origin[0], y: at.y - f.origin[1], z: at.z - f.origin[2], yaw: at.yaw, scale: at.scale };
+        let placed = place(&surf, STRIDE, &rel);
+        // (flying pieces take the position and colour: the first 7 of each vertex's floats)
+        let mut t7 = Vec::with_capacity(placed.len() / STRIDE * 7);
+        for v in placed.chunks_exact(STRIDE) {
+            t7.extend_from_slice(&v[..7]);
+        }
+        f.chunks.tag = Stuff::Wood.tag();
+        f.chunks.topple(&t7, [rel.x, rel.y, rel.z], [rel.x, rel.y + h, rel.z], Some(PIECE_LIFE), 1.0);
+        info!("WorldShard: a tree toppled into a hole ({})", MODELS[p.model as usize].name);
+    }
 }
 
 /// The flying pieces, set up around `at` if none are in the air (else the frame they are in).
@@ -370,7 +482,9 @@ fn flying_frame<'a>(
     at: [f64; 3],
 ) -> &'a mut Flying {
     let caps_mat = caps_material(bk, materials);
-    let fresh = bk.flying.as_ref().is_none_or(|f| f.chunks.bits.is_empty());
+    // (a new frame where nothing flies, or where the old one is too far off for its ground to be right: what
+    // lay there is let go)
+    let fresh = bk.flying.as_ref().is_none_or(|f| f.chunks.bits.is_empty() || (f.origin[0] - at[0]).hypot(f.origin[2] - at[2]) > 20.0);
     if fresh {
         // ground heights 48 m round the spot, relative to it; and the water, if any
         // (what you stand on: the bridge deck too, so a house there breaks onto it)
@@ -487,7 +601,9 @@ fn strike(
     }
     let Some((_, key, p, at, local)) = best else {
         let (_, point) = ground?;
-        return dig(bk, commands, meshes, materials, t, q, pl, point);
+        let s = dig(bk, commands, meshes, materials, t, q, pl, point)?;
+        topple_over_holes(bk, pt, ma, samples, meshes, materials, commands, t, q, pl, &s.dug);
+        return Some(s);
     };
     let shell = bk.shells.get(&p.model)?.clone();
     let br = bk.broken.entry(key).or_insert_with(|| Broken {
@@ -499,7 +615,8 @@ fn strike(
         dirty: false,
     });
     // (to the millimetre, as it is saved, so putting it back gives the same)
-    let (lp, r) = (local.map(Edit::snap), Edit::snap(BLOW_R / at.scale));
+    let stuff = stuff_of(p.model);
+    let (lp, r) = (local.map(Edit::snap), Edit::snap(BLOW_R * blow_scale(bk.tool, stuff) / at.scale));
     let gone = br.b.blow(lp[0], lp[1], lp[2], r);
     let falling = br.b.collapse();
     let fall_caps = std::mem::take(&mut br.b.fall_caps);
@@ -510,11 +627,12 @@ fn strike(
     let (flew, fell) = (gone.len(), falling.len());
     let f = flying_frame(bk, commands, meshes, materials, t, q, pl, [at.x, at.y, at.z]);
     let rel = Place { x: at.x - f.origin[0], y: at.y - f.origin[1], z: at.z - f.origin[2], yaw: at.yaw, scale: at.scale };
-    f.chunks.throw_pieces(&gone, STRIDE, &rel, 24.0, 1.4, Some(5.0), Cubes::Shell(&*shell));
+    f.chunks.tag = stuff.tag();
+    f.chunks.throw_pieces(&gone, STRIDE, &rel, 24.0, 1.4, Some(PIECE_LIFE), Cubes::Shell(&*shell));
     if !falling.is_empty() {
-        f.chunks.drop(&falling, STRIDE, &rel, 0.9, 1.1, &fall_caps, Some(&*shell), None);
+        f.chunks.drop(&falling, STRIDE, &rel, 0.9, 1.1, &fall_caps, Some(&*shell), Some(PIECE_LIFE));
     }
-    Some(Strike { model: p.model, fell, flew, blows })
+    Some(Strike { model: p.model, fell, flew, blows, dug: Vec::new() })
 }
 
 /// A patch of ground made breakable (as the terrain has it).
@@ -580,6 +698,12 @@ fn restore(
                 let mut b = Breakable::new(shell);
                 for i in idx {
                     let e = bk.edits[i];
+                    if e.kind == 3 {
+                        // it toppled: nothing of it is left standing
+                        b.pieces.clear();
+                        b.blows = b.blows.max(1);
+                        continue;
+                    }
                     b.blow(e.p[0], e.p[1], e.p[2], e.r);
                     b.collapse();
                 }
@@ -598,6 +722,7 @@ fn restore(
                 pa.dirty = true;
                 bk.patches.insert(k, pa);
                 bk.dug.push(k);
+                bk.bare.push(k);
             }
         }
     }
@@ -616,7 +741,7 @@ fn dig(
     pl: &Player,
     point: [f64; 3],
 ) -> Option<Strike> {
-    let r = DIG_R;
+    let r = Edit::snap(DIG_R * blow_scale(bk.tool, Stuff::Soil));
     let mut keys: Vec<(i64, i64)> = vec![];
     for (dx, dz) in [(-r, -r), (r, -r), (-r, r), (r, r)] {
         let k = patch_of(point[0] + dx, point[2] + dz);
@@ -626,8 +751,9 @@ fn dig(
     }
     let mut thrown = Vec::new();
     let (mut flew, mut fell) = (0, 0);
-    for k in keys {
+    for &k in &keys {
         bk.dug.push(k);
+        bk.bare.push(k);
         let pa = bk.patches.entry(k).or_insert_with(|| new_patch(t, k));
         let local = [point[0] - pa.at.x, point[1] - pa.at.y, point[2] - pa.at.z].map(Edit::snap);
         let gone = pa.b.blow(local[0], local[1], local[2], r);
@@ -650,14 +776,80 @@ fn dig(
         }
     }
     let f = flying_frame(bk, commands, meshes, materials, t, q, pl, point);
+    f.chunks.tag = Stuff::Soil.tag();
     for (shell, at, gone, falling, caps) in thrown {
         let rel = Place { x: at.x - f.origin[0], y: at.y - f.origin[1], z: at.z - f.origin[2], yaw: 0.0, scale: 1.0 };
-        f.chunks.throw_pieces(&gone, STRIDE, &rel, 14.0, 1.0, Some(4.0), Cubes::Shell(&*shell));
+        f.chunks.throw_pieces(&gone, STRIDE, &rel, 14.0, 1.0, Some(PIECE_LIFE), Cubes::Shell(&*shell));
         if !falling.is_empty() {
-            f.chunks.drop(&falling, STRIDE, &rel, 0.6, 0.6, &caps, Some(&*shell), None);
+            f.chunks.drop(&falling, STRIDE, &rel, 0.6, 0.6, &caps, Some(&*shell), Some(PIECE_LIFE));
         }
     }
-    Some(Strike { model: u16::MAX, fell, flew, blows: 1 })
+    Some(Strike { model: u16::MAX, fell, flew, blows: 1, dug: keys })
+}
+
+/// The gathering test: with the shovel, dig out the foot of the nearest standing tree so it topples.
+fn start_gather_test(bk: &mut Breakage, pt: &Plants, pl: &mut Player) {
+    let mut nearest: Option<(f64, [f64; 3], Key)> = None;
+    for &cell in pt.near.keys() {
+        let Some(list) = pt.placements.get(&cell) else { continue };
+        let (cx, cz) = ((cell.0 as f64 + 0.5) * PROP_CELL, (cell.1 as f64 + 0.5) * PROP_CELL);
+        for (i, p) in list.iter().enumerate() {
+            let key = (cell, i as u32);
+            let tree = matches!(MODELS[p.model as usize].far, Some(PropKind::Broad) | Some(PropKind::Pine));
+            let pos = [cx + p.pos[0] as f64, p.pos[1] as f64, cz + p.pos[2] as f64];
+            let d = (pos[0] - pl.x).hypot(pos[2] - pl.z);
+            if tree && !bk.broken.contains_key(&key) && d > 3.0 && d < 40.0 && nearest.is_none_or(|n| d < n.0) {
+                nearest = Some((d, pos, key));
+            }
+        }
+    }
+    let Some((_, foot, key)) = nearest else {
+        page_set_text("wsGather", "{\"tree\":false}");
+        return;
+    };
+    bk.tool = Tool::Shovel;
+    // stand back from it and watch: its foot, and round it
+    let (dx, dz) = (foot[0] - pl.x, foot[2] - pl.z);
+    let d = dx.hypot(dz);
+    pl.x = foot[0] - dx / d * 6.0;
+    pl.z = foot[2] - dz / d * 6.0;
+    pl.yaw = dx.atan2(-dz);
+    pl.pitch = 0.1;
+    for (ox, oz) in [(0.0, 0.0), (0.5, 0.0), (-0.5, 0.0), (0.0, 0.5), (0.0, -0.5)] {
+        bk.dig_queue.push([foot[0] + ox, foot[2] + oz]);
+    }
+    bk.gather = Some((foot, bk.sim, bk.inv, 0, key));
+    info!("WorldShard gather test: digging out the foot of a tree at ({:.1}, {:.1})", foot[0], foot[2]);
+}
+
+/// ... then, once it has fallen and lies still, walk over it, and report what was picked up. (It goes by the
+/// pieces' own time, as frames can be slow: the smoke test's software rendering.)
+fn gather_test_step(bk: &mut Breakage, pl: &mut Player) {
+    let Some((foot, t0, before, step, key)) = bk.gather else { return };
+    let toppled = bk.broken.get(&key).is_some_and(|b| b.b.pieces.is_empty());
+    let age = (bk.sim - t0) * 1000.0;
+    if step == 0 && bk.dig_queue.is_empty() && age > 9000.0 {
+        // walk along where it fell (the pieces lying there are picked up on the way)
+        bk.gather = Some((foot, t0, before, 1, key));
+        pl.x = foot[0];
+        pl.z = foot[2];
+    } else if step == 1 && age > 10_000.0 {
+        let fly = bk.flying.as_ref();
+        let (lying, still) = fly.map_or((0, 0), |f| (f.chunks.bits.len(), f.chunks.bits.iter().filter(|b| b.still).count()));
+        // a few steps on, along the line the tree lay
+        if let Some(f) = fly.and_then(|f| f.chunks.bits.iter().max_by(|a, b| a.r.total_cmp(&b.r)).map(|b| (b.x + f.origin[0], b.z + f.origin[2]))) {
+            pl.x = f.0;
+            pl.z = f.1;
+        }
+        bk.gather = Some((foot, t0, before, 2, key));
+        info!("WorldShard gather test: {lying} pieces lying, {still} still");
+    } else if step == 2 && age > 12_000.0 {
+        bk.gather = None;
+        let got: Vec<u64> = (0..3).map(|k| bk.inv[k] - before[k]).collect();
+        let rep = format!("{{\"tree\":true,\"toppled\":{toppled},\"wood\":{},\"stone\":{},\"soil\":{},\"tool\":\"{}\"}}", got[0], got[1], got[2], bk.tool.name());
+        info!("WorldShard gather test: {rep}");
+        page_set_text("wsGather", &rep);
+    }
 }
 
 /// Carry out taps (and the smoke test's request): each is a ray from the camera through the tapped point.
@@ -699,17 +891,33 @@ pub fn break_props(
         _ => false,
     };
     let taps = std::mem::take(&mut bk.taps);
+    let gather_test = match page_get(GATHER_KEY) {
+        Some(v) if !v.is_empty() && v != bk.gather_test => {
+            bk.gather_test = v;
+            true
+        }
+        _ => false,
+    };
+    if gather_test {
+        start_gather_test(bk, pt, &mut pl);
+    }
+    if bk.gather.is_some() {
+        gather_test_step(bk, &mut pl);
+    }
     if taps.is_empty() && !test && !dig_test && bk.dig_queue.is_empty() {
         return;
     }
-    // spots queued to dig: four blows straight down at each (the dig test's hole), a few spots a frame
+    // spots queued to dig: four blows straight down into the ground at each (the dig test's hole), a few spots
+    // a frame; trees whose feet are dug out topple
     let n = bk.dig_queue.len().min(4);
     let spots: Vec<[f64; 2]> = bk.dig_queue.drain(..n).collect();
     for p in spots {
         let surface = meshgen::drawn_height(t, p[0], p[1]);
         for _ in 0..4 {
             let bottom = stand(bk, t, p[0], p[1], surface + 1.0);
-            strike(bk, pt, &ma, &samples, &mut meshes, &mut materials, &mut commands, t, &q, &pl, [p[0], bottom + 2.0, p[1]], [0.0, -1.0, 0.0]);
+            if let Some(s) = dig(bk, &mut commands, &mut meshes, &mut materials, t, &q, &pl, [p[0], bottom, p[1]]) {
+                topple_over_holes(bk, pt, &ma, &samples, &mut meshes, &mut materials, &mut commands, t, &q, &pl, &s.dug);
+            }
         }
     }
     let mut rays = Vec::new();
@@ -728,7 +936,10 @@ pub fn break_props(
         }
     }
     if dig_test {
-        // dig four times at a spot 3 m ahead, then stand in the hole
+        // turn round (away from the tree the break test felled, whose stump is just ahead), dig four times at a
+        // spot 3 m ahead with the shovel, then stand in the hole
+        bk.tool = Tool::Shovel;
+        pl.yaw += std::f64::consts::PI;
         let ahead = [pl.x + pl.yaw.sin() * 3.0, pl.z - pl.yaw.cos() * 3.0];
         let surface = meshgen::drawn_height(t, ahead[0], ahead[1]);
         let mut dug = 0;
@@ -780,6 +991,7 @@ pub fn break_props(
     pl.yaw = (v[0] / l).atan2(-v[2] / l);
     pl.pitch = (v[1] / l).atan2((v[0] / l).hypot(v[2] / l)) * 0.6;
     let start = now_ms();
+    bk.tool = Tool::Axe;
     let mut report = String::from("{\"tree\":true,\"hit\":false}");
     // strike its trunk a metre up from all round (as with an axe), until it falls (at most 32 blows)
     for k in 0..32 {
@@ -900,7 +1112,23 @@ pub fn update_broken(
 }
 
 /// The pieces in flight: step them, and draw them as one mesh.
-pub fn step_flying(time: Res<Time>, mut bk: ResMut<Breakage>, mut meshes: ResMut<Assets<Mesh>>, mut vis: Query<&mut Visibility>) {
+pub fn step_flying(time: Res<Time>, pl: Res<Player>, mut bk: ResMut<Breakage>, mut meshes: ResMut<Assets<Mesh>>, mut vis: Query<&mut Visibility>) {
+    // the pieces' own time: up to half a second a frame (two seconds a frame during the gathering test: the smoke
+    // test's software rendering can take ten seconds a frame or more, and the game's clock gives at most a quarter
+    // of a second)
+    let stepped = if bk.gather.is_some() { 2.0 } else { (time.delta_secs() as f64).min(0.5) };
+    bk.sim += stepped;
+    // gathering: pieces lying still where the player walks are picked up
+    let got = match bk.flying.as_mut() {
+        Some(f) if !pl.fly && !f.chunks.bits.is_empty() => f.chunks.collect(pl.x - f.origin[0], pl.y - crate::EYE - f.origin[1], pl.z - f.origin[2], 1.2),
+        _ => Vec::new(),
+    };
+    for (tag, r) in got {
+        if let Some(s) = Stuff::from_tag(tag) {
+            // (a whole fallen tree counts for a good armful, not its whole size)
+            bk.inv[s as usize] += piece_litres(r).min(500);
+        }
+    }
     let Some(f) = bk.flying.as_mut() else { return };
     if f.chunks.bits.is_empty() {
         if let Ok(mut v) = vis.get_mut(f.entity) {
@@ -910,7 +1138,13 @@ pub fn step_flying(time: Res<Time>, mut bk: ResMut<Breakage>, mut meshes: ResMut
         }
         return;
     }
-    f.chunks.step(time.delta_secs().min(0.05) as f64);
+    // in steps of at most a twentieth of a second, so they keep their pace when frames are slow
+    let mut left = stepped;
+    while left > 1e-9 {
+        let h = left.min(0.05);
+        f.chunks.step(h);
+        left -= h;
+    }
     let m = debris_mesh(&f.chunks.mesh());
     if m.positions.is_empty() {
         return;

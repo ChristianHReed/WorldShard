@@ -18,7 +18,8 @@
 pub struct Edit {
     /// 0: a tree, rock, bush or house (a = its cell's i, b = j, c = which thing in the cell);
     /// 1: a patch of ground (a = patch i, b = j, c = 0);
-    /// 2: a cell of lava hardened to rock (p its middle, r the cell's size; a, b, c = 0)
+    /// 2: a cell of lava hardened to rock (p its middle, r the cell's size; a, b, c = 0);
+    /// 3: a tree that toppled when its foot was dug out (a, b, c as for 0; p its foot, r 1)
     pub kind: u8,
     pub a: i64,
     pub b: i64,
@@ -56,6 +57,8 @@ pub struct SaveData {
     pub y: f64,
     /// What has been broken and dug, in order.
     pub edits: Vec<Edit>,
+    /// What has been gathered: wood, stone and soil, in litres.
+    pub inv: [u64; 3],
 }
 
 /// Browser-storage key shared with the web prototype.
@@ -88,7 +91,7 @@ impl SaveData {
             .map(|e| format!("{},{},{},{},{},{},{},{}", e.kind, e.a, e.b, e.c, num(e.p[0]), num(e.p[1]), num(e.p[2]), num(e.r)))
             .collect();
         format!(
-            "{{\"game\":\"WorldShard\",\"v\":2,\"fly\":{},\"y\":{:.1},\"x\":{:.2},\"z\":{:.2},\"yaw\":{:.4},\"pitch\":{:.4},\"hours\":{:.3},\"day\":{},\"visited\":[{}],\"playSec\":{:.0},\"savedAt\":{:.0},\"edits\":[{}]}}",
+            "{{\"game\":\"WorldShard\",\"v\":2,\"fly\":{},\"y\":{:.1},\"x\":{:.2},\"z\":{:.2},\"yaw\":{:.4},\"pitch\":{:.4},\"hours\":{:.3},\"day\":{},\"visited\":[{}],\"playSec\":{:.0},\"savedAt\":{:.0},\"inv\":[{},{},{}],\"edits\":[{}]}}",
             self.fly,
             if self.fly { self.y } else { 0.0 },
             self.x,
@@ -100,6 +103,9 @@ impl SaveData {
             visited.join(","),
             self.play_sec,
             self.saved_at,
+            self.inv[0],
+            self.inv[1],
+            self.inv[2],
             edits.join(",")
         )
     }
@@ -144,10 +150,15 @@ impl SaveData {
             y: number_field(s, "y").filter(|y| y.is_finite()).unwrap_or(0.0),
             edits: number_array(s, "edits")
                 .chunks_exact(8)
-                .filter(|e| e.iter().all(|v| v.is_finite()) && (e[0] == 0.0 || e[0] == 1.0 || e[0] == 2.0) && e[7] > 0.0 && e[7] < 10.0)
+                .filter(|e| e.iter().all(|v| v.is_finite()) && (0.0..=3.0).contains(&e[0]) && e[0].fract() == 0.0 && e[7] > 0.0 && e[7] < 10.0)
                 .take(MAX_EDITS)
                 .map(|e| Edit { kind: e[0] as u8, a: e[1] as i64, b: e[2] as i64, c: e[3] as i64, p: [e[4], e[5], e[6]], r: e[7] })
                 .collect(),
+            inv: {
+                let v = number_array(s, "inv");
+                let g = |k: usize| v.get(k).copied().filter(|x| x.is_finite() && *x >= 0.0).map_or(0, |x| x.min(1e12) as u64);
+                [g(0), g(1), g(2)]
+            },
         })
     }
 }
@@ -281,6 +292,7 @@ mod tests {
                 Edit { kind: 0, a: -4512, b: 13001, c: 7, p: [0.123_4, 1.000_6, -0.5], r: 0.35 },
                 Edit { kind: 1, a: 210_000, b: -98_765, c: 0, p: [4.0, 2.9994, 3.2], r: 0.45 },
             ],
+            inv: [120, 0, 7],
         }
     }
 
@@ -297,12 +309,19 @@ mod tests {
         assert_eq!(back.edits[0], Edit { kind: 0, a: -4512, b: 13001, c: 7, p: [0.123, 1.001, -0.5], r: 0.35 });
         assert_eq!(back.edits[1], Edit { kind: 1, a: 210_000, b: -98_765, c: 0, p: [4.0, 2.999, 3.2], r: 0.45 });
         assert!(s.to_json().contains("\"edits\":[0,-4512,13001,7,0.123,1.001,-0.5,0.35,1,210000,-98765,0,4,2.999,3.2,0.45]"));
+        // what was gathered comes back
+        assert_eq!(SaveData::from_json(&s.to_json()).unwrap().inv, [120, 0, 7]);
         // hardened lava (kind 2) comes back too
         let rock = SaveData { edits: vec![Edit { kind: 2, a: 0, b: 0, c: 0, p: [1000.25, 3.75, -20.25], r: 0.5 }], ..s.clone() };
         assert_eq!(SaveData::from_json(&rock.to_json()).unwrap().edits, rock.edits);
         // a save without edits (older builds) reads as none
         let old = r#"{"game":"WorldShard","v":2,"x":1,"z":2,"visited":[]}"#;
         assert!(SaveData::from_json(old).unwrap().edits.is_empty());
+        // ... and nothing gathered
+        assert_eq!(SaveData::from_json(old).unwrap().inv, [0, 0, 0]);
+        // a tree that toppled (kind 3) comes back
+        let fell = SaveData { edits: vec![Edit { kind: 3, a: 12, b: -40, c: 3, p: [1.5, 0.25, -2.0], r: 1.0 }], ..s.clone() };
+        assert_eq!(SaveData::from_json(&fell.to_json()).unwrap().edits, fell.edits);
     }
 
     #[test]

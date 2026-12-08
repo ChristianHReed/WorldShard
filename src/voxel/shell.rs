@@ -1400,6 +1400,9 @@ pub struct Bit {
     pub still: bool,
     /// how many times it has split
     pub gen: u32,
+    /// (an addition to the engine) what it is made of, for gathering; set from [`Chunks::tag`] when made, and
+    /// passed on when it splits
+    pub tag: u8,
     /// a lump that falls whole: the parts (in its own frame, like t) it breaks into when it hits the ground
     pub parts: Option<Vec<Vec<f32>>>,
     /// a stalk that topples: half its length (it lies along its own y), and the foot it turns on once down
@@ -1447,6 +1450,8 @@ pub enum Cubes<'a> {
 /// long side (up to three times). `ground(x, z)` is the floor; below `water_y` they sink and go.
 pub struct Chunks {
     pub bits: Vec<Bit>,
+    /// (an addition) the tag the next bits made get
+    pub tag: u8,
     pub tris: i64,
     pub ground: Box<dyn Fn(f64, f64) -> f64 + Send + Sync>,
     pub water_y: f64,
@@ -1458,7 +1463,7 @@ pub struct Chunks {
 
 impl Chunks {
     pub fn new(ground: Box<dyn Fn(f64, f64) -> f64 + Send + Sync>, water_y: f64, max_bits: usize, max_tris: i64, gravity: f64) -> Self {
-        Chunks { bits: Vec::new(), tris: 0, ground, water_y, max_bits, max_tris, gravity, rng: Rng::new(0xc4u64 << 32 | 0x5eed) }
+        Chunks { bits: Vec::new(), tag: 0, tris: 0, ground, water_y, max_bits, max_tris, gravity, rng: Rng::new(0xc4u64 << 32 | 0x5eed) }
     }
 
     /// Throw pieces (own space, the shell's stride `st`) from where a thing stands; `want` caps how many go (the
@@ -1615,6 +1620,7 @@ impl Chunks {
         let (vx, vz) = (rng.range(-0.2, 0.2), rng.range(-0.2, 0.2));
         let (wy, wx, wz) = (rng.range(-0.3, 0.3) * spin, rng.range(-1.0, 1.0) * spin, rng.range(-1.0, 1.0) * spin);
         self.bits.push(Bit {
+            tag: self.tag,
             x: mx,
             y: my,
             z: mz,
@@ -1680,6 +1686,7 @@ impl Chunks {
         self.tris += tris;
         let wx = self.rng.range(0.4, 1.2) * push;
         self.bits.push(Bit {
+            tag: self.tag,
             x: mx,
             y: my,
             z: mz,
@@ -1796,6 +1803,7 @@ impl Chunks {
             let (wy, wx, wz) = (rng.range(-4.0, 4.0), rng.range(-4.0, 4.0), rng.range(-4.0, 4.0));
             let life = rng.range(3.0, 4.5);
             out.push(Bit {
+                tag: b.tag,
                 x: b.x + cx,
                 y: b.y + cy,
                 z: b.z + cz,
@@ -1866,6 +1874,7 @@ impl Chunks {
         let (wy, wx, wz) = (rng.range(-7.0, 7.0), rng.range(-7.0, 7.0), rng.range(-7.0, 7.0));
         let life = life.unwrap_or_else(|| rng.range(3.2, 5.2));
         self.bits.push(Bit {
+            tag: self.tag,
             x,
             y,
             z,
@@ -2050,6 +2059,23 @@ impl Chunks {
     }
 
     /// Every chunk in flight, placed and turned, shrinking as it fades (7 floats a vertex).
+    /// (an addition: gathering) Takes the pieces lying still within `reach` of (x, z) and no more than a couple of
+    /// metres above or below `y`, and gives each one's tag and how far it reaches from its middle.
+    pub fn collect(&mut self, x: f64, y: f64, z: f64, reach: f64) -> Vec<(u8, f64)> {
+        let mut got = Vec::new();
+        let mut tris = 0i64;
+        self.bits.retain(|b| {
+            let near = b.still && (b.x - x).hypot(b.z - z) < reach + b.r && (b.y - y).abs() < 2.0 + b.r;
+            if near {
+                got.push((b.tag, b.r));
+                tris += (b.t.len() / V / 3) as i64;
+            }
+            !near
+        });
+        self.tris -= tris;
+        got
+    }
+
     pub fn mesh(&self) -> Vec<f32> {
         let n: usize = self.bits.iter().map(|b| b.t.len()).sum();
         let mut d = vec![0.0f32; n];
