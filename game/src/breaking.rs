@@ -348,7 +348,8 @@ fn flying_frame<'a>(
     let fresh = bk.flying.as_ref().is_none_or(|f| f.chunks.bits.is_empty());
     if fresh {
         // ground heights 48 m round the spot, relative to it; and the water, if any
-        let grid = Arc::new(HeightGrid::new(at[0], at[2], 49, 1.0, at[1], |x, z| t.height(x, z)));
+        // (what you stand on: the bridge deck too, so a house there breaks onto it)
+        let grid = Arc::new(HeightGrid::new(at[0], at[2], 49, 1.0, at[1], |x, z| meshgen::stand_height(t, x, z, at[1] + 2.0)));
         let water = t.sample(at[0], at[2]).water.map_or(f64::NEG_INFINITY, |w| w - at[1]);
         let (cx, cz) = (at[0], at[2]);
         let g2 = grid.clone();
