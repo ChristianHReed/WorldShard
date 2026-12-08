@@ -356,7 +356,6 @@
   <button id="save-file" class="wide" title="Download your save so you can keep it in Google Drive">Save file</button>
   <button id="open-file" class="wide" title="Load a save file you kept">Open save</button>
   <button id="quality" class="wide" title="Lite uses less memory and battery (for older phones)">Quality</button>
-  <a id="proto-link" class="wide" href="prototype/" title="The earlier JavaScript prototype">Prototype</a>
 </div>
 <div id="map-panel" class="panel" hidden>
   <div class="panel-head"><span>MAP</span><button id="map-close">Close</button></div>
@@ -622,7 +621,6 @@
 
   const KEY = "worldshard-save-v1";
   const inClaude = !!window.claude;
-  if (inClaude) document.getElementById("proto-link").remove();
   const msg = (t) => { const m = document.getElementById("loading-msg"); if (m) m.textContent = t; };
   const toast = (t) => {
     const el = document.getElementById("toast");
