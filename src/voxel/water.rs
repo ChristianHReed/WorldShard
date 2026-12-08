@@ -34,6 +34,24 @@ const SPREAD: f64 = 0.005; // side flow needs at least this difference (of a cel
 const LEVEL_EVERY: u64 = 4; // steps between levelling the pools that are moving
 const FILM: f64 = 0.04; // less than this does not spread over a floor (no endless thin film)
 const MAX_CELLS: usize = 6000; // per step, so a big flood spreads its cost over frames
+
+/// How the fluid behaves. The defaults are the engine's water; WorldShard's lava (an addition) is thicker and
+/// slower.
+#[derive(Clone, Copy, Debug)]
+pub struct Params {
+    pub spread: f64,
+    pub level_every: u64,
+    pub film: f64,
+    pub max_cells: usize,
+    /// falling speed, metres a second (the engine's 3)
+    pub speed: f64,
+}
+
+impl Default for Params {
+    fn default() -> Self {
+        Params { spread: SPREAD, level_every: LEVEL_EVERY, film: FILM, max_cells: MAX_CELLS, speed: 3.0 }
+    }
+}
 const SIDES: [(i64, i64); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 
 pub struct Water {
@@ -48,11 +66,15 @@ pub struct Water {
     acc: f64,
     steps: u64,
     pub nn: i64,
+    pub params: Params,
+    /// (while meshing a big zone) every cell's water in a plain array, NaN where there is none, so looking cells
+    /// up is quick; the same answers as the map
+    dense: Option<Vec<f64>>,
 }
 
 impl Water {
     pub fn new(g: Grid) -> Water {
-        Water { g, lvl: OrderedMap::new(), active: OrderedSet::new(), falling: OrderedSet::new(), changed: true, acc: 0.0, steps: 0, nn: g.n * g.n }
+        Water { g, lvl: OrderedMap::new(), active: OrderedSet::new(), falling: OrderedSet::new(), changed: true, acc: 0.0, steps: 0, nn: g.n * g.n, params: Params::default(), dense: None }
     }
 
     pub fn idx(&self, i: i64, j: i64, k: i64) -> i64 {
@@ -70,9 +92,15 @@ impl Water {
         self.get(self.idx(i, j, k))
     }
     fn get(&self, i: i64) -> f64 {
+        if let Some(d) = &self.dense {
+            return if i < 0 || i as usize >= d.len() || d[i as usize].is_nan() { 0.0 } else { d[i as usize] };
+        }
         self.lvl.get(&i).copied().unwrap_or(0.0)
     }
     fn has(&self, i: i64) -> bool {
+        if let Some(d) = &self.dense {
+            return i >= 0 && (i as usize) < d.len() && !d[i as usize].is_nan();
+        }
         self.lvl.contains_key(&i)
     }
     /// (I, J, K) of a cell index (for indices the water holds, which are never negative)
@@ -151,7 +179,7 @@ impl Water {
             }
             return false;
         }
-        let rate = 3.0 / self.g.u; // steps per second
+        let rate = self.params.speed / self.g.u; // steps per second
         self.acc = (self.acc + dt * rate).min(4.0);
         let mut moved = false;
         while self.acc >= 1.0 {
@@ -185,7 +213,7 @@ impl Water {
         }
         for &i in &list {
             count += 1;
-            if count > MAX_CELLS {
+            if count > self.params.max_cells {
                 self.active.insert(i);
                 continue;
             }
@@ -222,7 +250,7 @@ impl Water {
             if down_open && self.get(i - nn) < 0.999 {
                 continue;
             }
-            if w < FILM {
+            if w < self.params.film {
                 // a film: it only runs off an edge, where it can fall
                 for (dx, dz) in SIDES {
                     let (ii, kk) = (ci + dx, ck + dz);
@@ -273,7 +301,7 @@ impl Water {
                 let j = self.idx(ii, cj, kk);
                 let h = self.get(j);
                 // (a dry cell over a drop counts as holding a little, so even a film runs over the edge)
-                if w - h > SPREAD {
+                if w - h > self.params.spread {
                     nb[lower] = j;
                     nw[lower] = if h > 0.0 || !self.open(occ, ii, cj - 1, kk) || self.get(j - nn) >= 0.999 { h } else { 1e-9 };
                     lower += 1;
@@ -283,7 +311,7 @@ impl Water {
                 continue;
             }
             // a dry neighbour only gets water if its share is no film (or the water would spread thin, gather, spread...)
-            if w / (lower as f64 + 1.0) < FILM {
+            if w / (lower as f64 + 1.0) < self.params.film {
                 let mut k = 0;
                 for s in 0..lower {
                     if nw[s] > 0.0 {
@@ -314,7 +342,7 @@ impl Water {
         }
         self.falling = fell;
         self.steps += 1;
-        if self.steps % LEVEL_EVERY == 0 && self.level(occ) {
+        if self.steps % self.params.level_every == 0 && self.level(occ) {
             moved = true;
         }
         if moved {
@@ -373,7 +401,7 @@ impl Water {
                 }
                 c += 1;
             }
-            if hi - lo < 1e-4 || comp.len() < 2 || sum / (comp.len() as f64) < FILM {
+            if hi - lo < 1e-4 || comp.len() < 2 || sum / (comp.len() as f64) < self.params.film {
                 continue; // (films gather on their own)
             }
             let avg = sum / comp.len() as f64;
@@ -391,13 +419,54 @@ impl Water {
     /// an open neighbour, a bottom under falling water. Colour carries the face normal (as n * 0.5 + 0.5) and alpha
     /// is 1 - how fast it flows, for the water shader. Tops of the same height merge along x.
     pub fn mesh(&mut self, occ: Occ) -> Vec<f32> {
+        self.mesh_skipping(occ, &|_, _, _| false)
+    }
+
+    /// Like [`Water::mesh`], leaving out the tops of the cells `skip(I, J, K)` names (an addition to the engine:
+    /// WorldShard draws the sea's top as a separate surface that waves move).
+    pub fn mesh_skipping(&mut self, occ: Occ, skip: &dyn Fn(i64, i64, i64) -> bool) -> Vec<f32> {
+        self.mesh_where(occ, skip, &|_, _, _| true)
+    }
+
+    /// Like [`Water::mesh_skipping`], drawing only the cells `keep(I, J, K)` names (an addition: WorldShard draws
+    /// water at rest with the world's own surface, and only what has moved as voxels).
+    pub fn mesh_where(&mut self, occ: Occ, skip: &dyn Fn(i64, i64, i64) -> bool, keep: &dyn Fn(i64, i64, i64) -> bool) -> Vec<f32> {
+        let list: Vec<(i64, f64)> = self.lvl.iter().map(|(&i, &w)| (i, w)).collect();
+        self.mesh_list(occ, skip, keep, &list)
+    }
+
+    /// The mesh of just the cells listed (with their water), for a zone that knows which cells moved (the
+    /// faces are the same; only their order can differ from the engine's).
+    pub fn mesh_of(&mut self, occ: Occ, skip: &dyn Fn(i64, i64, i64) -> bool, cells: &[i64], dense: Vec<f64>) -> (Vec<f32>, Vec<f64>) {
+        let list: Vec<(i64, f64)> = cells.iter().filter_map(|&i| dense.get(i as usize).copied().filter(|w| !w.is_nan()).map(|w| (i, w))).collect();
+        self.dense = Some(dense);
+        let out = self.mesh_list(occ, skip, &|_, _, _| true, &list);
+        (out, self.dense.take().unwrap_or_default())
+    }
+
+    /// Every cell's water in a plain array (NaN where there is none), for quick looking up.
+    pub fn dense(&self, mut d: Vec<f64>) -> Vec<f64> {
+        d.clear();
+        d.resize((self.nn * self.g.ny) as usize, f64::NAN);
+        for (&i, &w) in self.lvl.iter() {
+            if i >= 0 && (i as usize) < d.len() {
+                d[i as usize] = w;
+            }
+        }
+        d
+    }
+
+    fn mesh_list(&mut self, occ: Occ, skip: &dyn Fn(i64, i64, i64) -> bool, keep: &dyn Fn(i64, i64, i64) -> bool, list: &[(i64, f64)]) -> Vec<f32> {
         let nn = self.nn;
         let Grid { n, u, x0, y0, z0, .. } = self.g;
         let mut out = Out::new();
         let mut tops: Vec<f64> = Vec::new();
         let q = |v: f64| js_round(v * 64.0) / 64.0;
-        for (&i, &w) in self.lvl.iter() {
+        for &(i, w) in list {
             let (ci, cj, ck) = self.ijk(i);
+            if !keep(ci, cj, ck) {
+                continue;
+            }
             let fall = self.falling.contains(&i);
             let flow = if fall { 0.9 } else { 0.0 };
             let above = self.get(i + nn);
@@ -408,7 +477,7 @@ impl Water {
             let za = z0 + ck as f64 * u;
             let zb = za + u;
             let yb = ya + h * u;
-            if above == 0.0 && self.open(occ, ci, cj + 1, ck) {
+            if above == 0.0 && self.open(occ, ci, cj + 1, ck) && !skip(ci, cj, ck) {
                 tops.extend_from_slice(&[cj as f64, ck as f64, q(w), ci as f64, if fall { 1.0 } else { 0.0 }]);
             }
             // sides that show: an open neighbour holding less (a waterfall's sides, a pool's edge in the air)

@@ -333,7 +333,7 @@ pub fn drawn_height(t: &Terrain, x: f64, z: f64) -> f64 {
 }
 
 #[inline]
-fn tri_interp(a: f64, b: f64, c: f64, d: f64, u: f64, w: f64) -> f64 {
+pub fn tri_interp(a: f64, b: f64, c: f64, d: f64, u: f64, w: f64) -> f64 {
     // triangles (a, c, b) and (b, c, d), as in `build_chunk`
     if u + w <= 1.0 {
         a + u * (b - a) + w * (c - a)
