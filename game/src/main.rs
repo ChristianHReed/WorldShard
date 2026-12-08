@@ -39,6 +39,9 @@ use worldshard::worldgen::Terrain;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::JsValue;
 
+mod breaking;
+use breaking::{BreakMode, Breakage, PropPart, TexSamples};
+
 // Pulled in only to switch on browser randomness for Bevy's dependencies.
 #[cfg(target_arch = "wasm32")]
 use {getrandom as _, getrandom02 as _};
@@ -315,6 +318,8 @@ enum FlyButton {
     Up,
     Down,
     Speed,
+    /// taps break things while it is on (see breaking.rs)
+    Break,
 }
 
 // ---------------------------------------------------------------------
@@ -404,6 +409,9 @@ fn main() {
         .insert_resource(Streamer::default())
         .insert_resource(Plants::default())
         .insert_resource(MipDone::default())
+        .insert_resource(TexSamples::default())
+        .insert_resource(BreakMode::default())
+        .insert_resource(Breakage::default())
         .add_plugins(DefaultPlugins.set(AssetPlugin { meta_check: AssetMetaCheck::Never, ..default() }).set(WindowPlugin {
             primary_window: Some(Window {
                 resolution,
@@ -427,6 +435,13 @@ fn main() {
         .add_systems(Update, load_regions.before(stream_plants))
         .add_systems(Update, add_mipmaps)
         .add_systems(Update, log_memory)
+        .add_systems(
+            Update,
+            (breaking::break_input, breaking::break_props, breaking::update_broken, breaking::step_flying)
+                .chain()
+                .after(stream_plants)
+                .before(place_relative),
+        )
         .run();
 }
 
@@ -699,9 +714,10 @@ fn setup(
     let help = if quality.name == "full" {
         "WASD / arrows move | hold mouse button and drag to look | Shift run | Space jump\n\
          Fly (testing): F or the Fly button | E / Q up and down | R changes speed\n\
+         Break: B or the Break button, then click a tree, bush or rock\n\
          Phone: drag on the left to move (push far to run), drag on the right to look"
     } else {
-        "Drag on the left to move (push far to run)\nDrag on the right to look"
+        "Drag on the left to move (push far to run)\nDrag on the right to look\nBreak: tap the button, then tap a tree or rock"
     };
     commands.spawn((
         Text::new(help),
@@ -721,7 +737,13 @@ fn setup(
             ..default()
         })
         .id();
-    for (kind, label) in [(FlyButton::Toggle, "Fly"), (FlyButton::Up, "Up"), (FlyButton::Down, "Down"), (FlyButton::Speed, "x300")] {
+    for (kind, label) in [
+        (FlyButton::Toggle, "Fly"),
+        (FlyButton::Up, "Up"),
+        (FlyButton::Down, "Down"),
+        (FlyButton::Speed, "x300"),
+        (FlyButton::Break, "Break"),
+    ] {
         let b = commands
             .spawn((
                 // what the old Button brought along (0.20 deprecated it, and
@@ -1369,9 +1391,10 @@ fn spawn_models(
     anchor: Anchor,
     placements: &[Placement],
     cast_shadows: bool,
+    cell: Option<(i64, i64)>,
 ) -> Entity {
     let parent = commands.spawn((anchor, Transform::default(), Visibility::default())).id();
-    for p in placements {
+    for (index, p) in placements.iter().enumerate() {
         if p.model == model::MINE {
             continue;
         }
@@ -1383,6 +1406,10 @@ fn spawn_models(
             let mut e = commands.spawn((Mesh3d(handles[k].clone()), MeshMaterial3d(mat), tf, ChildOf(parent)));
             if !cast_shadows {
                 e.insert(NotShadowCaster);
+            }
+            // (a near cell's things can be broken: see breaking.rs)
+            if let Some(cell) = cell {
+                e.insert(PropPart { cell, index: index as u32 });
             }
         }
     }
@@ -1453,7 +1480,7 @@ fn stream_plants(
             continue;
         }
         let (x, z) = ((c.0 as f64 + 0.5) * PROP_CELL, (c.1 as f64 + 0.5) * PROP_CELL);
-        let e = spawn_models(&mut commands, &mut meshes, &mut materials, &mut pt.materials, &ma, &mats.plants, &kinds.0, Anchor { x, y: 0.0, z }, pl_list, true);
+        let e = spawn_models(&mut commands, &mut meshes, &mut materials, &mut pt.materials, &ma, &mats.plants, &kinds.0, Anchor { x, y: 0.0, z }, pl_list, true, Some(c));
         pt.near.insert(c, e);
         budget -= 1;
     }
@@ -1520,7 +1547,7 @@ fn stream_plants(
         }
         let e = (!list.is_empty()).then(|| {
             let (x, z) = ((c.0 as f64 + 0.5) * DETAIL_CELL, (c.1 as f64 + 0.5) * DETAIL_CELL);
-            spawn_models(&mut commands, &mut meshes, &mut materials, &mut pt.materials, &ma, &mats.plants, &kinds.0, Anchor { x, y: 0.0, z }, &list, false)
+            spawn_models(&mut commands, &mut meshes, &mut materials, &mut pt.materials, &ma, &mats.plants, &kinds.0, Anchor { x, y: 0.0, z }, &list, false, None)
         });
         pt.detail.insert(c, e);
         budget -= 1;
@@ -1570,7 +1597,13 @@ struct MipDone {
 
 const MIPS_PER_FRAME: usize = 2;
 
-fn add_mipmaps(mut events: MessageReader<AssetEvent<Image>>, mut images: ResMut<Assets<Image>>, mut mips: ResMut<MipDone>, ma: Option<Res<ModelAssets>>) {
+fn add_mipmaps(
+    mut events: MessageReader<AssetEvent<Image>>,
+    mut images: ResMut<Assets<Image>>,
+    mut mips: ResMut<MipDone>,
+    mut samples: ResMut<TexSamples>,
+    ma: Option<Res<ModelAssets>>,
+) {
     let Some(ma) = ma else { return };
     for ev in events.read() {
         let AssetEvent::LoadedWithDependencies { id } = ev else { continue };
@@ -1582,6 +1615,14 @@ fn add_mipmaps(mut events: MessageReader<AssetEvent<Image>>, mut images: ResMut<
     for _ in 0..MIPS_PER_FRAME {
         let Some(id) = mips.queue.pop_front() else { break };
         if let Some(mut img) = images.get_mut(id) {
+            // a small copy first, for the colours of broken things (see breaking.rs)
+            let (w, h) = (img.texture_descriptor.size.width as usize, img.texture_descriptor.size.height as usize);
+            let fmt = img.texture_descriptor.format;
+            if fmt == TextureFormat::Rgba8UnormSrgb || fmt == TextureFormat::Rgba8Unorm {
+                if let Some(data) = img.data.as_ref().filter(|d| d.len() >= w * h * 4) {
+                    samples.0.insert(id, worldshard::breakage::TexSample::from_rgba(&data[..w * h * 4], w, h, 64));
+                }
+            }
             make_mips(&mut img, ma.masked.contains(&id));
             img.asset_usage = RenderAssetUsages::RENDER_WORLD;
         }
@@ -1818,6 +1859,7 @@ fn update_hud(
     banner: Res<Banner>,
     save: Res<SaveState>,
     mut buttons: Query<(&FlyButton, &mut BackgroundColor)>,
+    mode: Res<BreakMode>,
     mut texts: ParamSet<(
         Query<&mut Text, With<ClockText>>,
         Query<&mut Text, With<StatusText>>,
@@ -1878,7 +1920,7 @@ fn update_hud(
         }
     }
     for (b, mut bg) in &mut buttons {
-        let on = pl.fly && *b == FlyButton::Toggle;
+        let on = (pl.fly && *b == FlyButton::Toggle) || (mode.on && *b == FlyButton::Break);
         let want = if on { Color::srgba(0.85, 0.62, 0.2, 0.75) } else { Color::srgba(0.05, 0.07, 0.12, 0.55) };
         if bg.0 != want {
             bg.0 = want;
