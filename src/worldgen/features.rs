@@ -319,7 +319,9 @@ pub struct Outpost {
 }
 
 impl Outpost {
-    pub const PAD: f64 = 120.0;
+    /// (240 m at full size: 120 m in the half-size world the game draws, so the fort, built at real size,
+    /// still stands on level ground)
+    pub const PAD: f64 = 240.0;
 
     /// The ground levelled for the fort.
     pub fn pad(&self, wx: f64, wz: f64, h: f64) -> f64 {

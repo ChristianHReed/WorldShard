@@ -1,10 +1,11 @@
-//! Checks the full-size world and writes a shaded top-down preview (PPM)
-//! plus a 16-bit heightmap (PGM, 1 m per step, sea level at 10,000).
+//! Checks the world (as the game has it: the generator's at half size) and writes a shaded top-down preview
+//! (PPM) plus a 16-bit heightmap (PGM, 1 m per step, sea level at 10,000).
 use std::io::Write;
 use worldshard::lod;
 use worldshard::meshgen::*;
 use worldshard::worldgen::island::{EX, EY, HX, HY};
-use worldshard::worldgen::terrain::*;
+use worldshard::world::*;
+use worldshard::worldgen::terrain::ISLAND_WIDTH;
 
 fn main() -> std::io::Result<()> {
     let t0 = std::time::Instant::now();
@@ -13,7 +14,7 @@ fn main() -> std::io::Result<()> {
     let (ex, ez) = to_world(EX, EY);
     let (hx, hz) = to_world(HX, HY);
     eprintln!("Mount Everest {:.0} m, St. Helens centre {:.0} m", t.height(ex, ez), t.height(hx, hz));
-    eprintln!("Cloudwall at {:.0} km from the centre, island about {:.0} km wide", CLOUD_R / 1000.0, ISLAND_WIDTH / 1000.0);
+    eprintln!("Cloudwall at {:.0} km from the centre, island about {:.0} km wide", CLOUD_R / 1000.0, ISLAND_WIDTH * S / 1000.0);
     let (sx, sz) = spawn_point();
     eprintln!("spawn ({sx:.0}, {sz:.0}) at {:.0} m: {:?}", t.height(sx, sz), t.place_name(sx, sz));
 
@@ -27,9 +28,9 @@ fn main() -> std::io::Result<()> {
     }
     eprintln!("{} terrain chunks, {} triangles, built in {:.2?}", keys.len(), tris, t1.elapsed());
 
-    // preview: 1 pixel = 4 km over ±2,200 km
+    // preview: 1 pixel = 2 km over ±1,100 km
     const N: usize = 1100;
-    let step = 4000.0;
+    let step = 2000.0;
     let o = -(N as f64) / 2.0 * step;
     let mut ppm = Vec::with_capacity(N * N * 3 + 32);
     write!(ppm, "P6\n{N} {N}\n255\n")?;

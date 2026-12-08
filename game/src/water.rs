@@ -76,7 +76,7 @@ fn zone_n(q: &Quality) -> i64 {
 }
 
 /// Builds a zone round the player, and its waves.
-fn make_zone(t: &worldshard::worldgen::Terrain, bk: &Breakage, pl: &Player, q: &Quality) -> Zone {
+fn make_zone(t: &worldshard::world::Terrain, bk: &Breakage, pl: &Player, q: &Quality) -> Zone {
     let n = zone_n(q);
     let wave_n = if q.name == "lite" { 0 } else { n + 1 };
     let size = n as f64 * U;

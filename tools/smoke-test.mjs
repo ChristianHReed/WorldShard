@@ -123,10 +123,15 @@ try {
   note(`save in browser: ${save}`);
   if (!save) note("(no save yet: software rendering is very slow, so little game time has passed)");
 
+  // The spots below were found on the full-size island; the game's world is half that size now (2026-12-08),
+  // so each is moved to the same place on it (and half the height when flying).
+  const S = 0.5;
+  const half = (v) => ({ ...v, x: v.x * S, z: v.z * S, ...(v.y === undefined ? {} : { y: v.y * S }) });
+
   // Load a few saved spots to check night lighting, lava glow and the forests.
   const scenes = [
-    ["3-everest-from-650km", { x: -621000, z: 324000, yaw: 0.785, pitch: 0.1, hours: 10 }],
-    ["3b-everest-from-300km-flying", { fly: true, y: 40000, x: -338000, z: 41000, yaw: 0.785, pitch: 0.12, hours: 15.5 }],
+    ["3-everest-from-325km", { x: -621000, z: 324000, yaw: 0.785, pitch: 0.1, hours: 10 }],
+    ["3b-everest-from-150km-flying", { fly: true, y: 40000, x: -338000, z: 41000, yaw: 0.785, pitch: 0.12, hours: 15.5 }],
     ["4-st-helens-from-the-north", { x: 279496, z: -64760, yaw: 3.1416, pitch: 0.12, hours: 15 }],
     ["5-south-forest", { x: 0, z: 991680, yaw: 0, pitch: 0.0, hours: 15 }],
     ["6-whole-island", { fly: true, y: 1400000, x: 0, z: 2600000, yaw: 0, pitch: -0.5, hours: 12 }],
@@ -149,7 +154,7 @@ try {
     ["25-sea-wall-from-the-sea", { fly: true, y: 6000, x: 1735574, z: 9051, yaw: -1.758, pitch: -0.1, hours: 9 }],
   ];
   for (const [name, p] of scenes) {
-    const data = JSON.stringify({ game: "WorldShard", v: 2, day: 2, visited: [], playSec: 0, savedAt: 0, ...p });
+    const data = JSON.stringify({ game: "WorldShard", v: 3, day: 2, visited: [], playSec: 0, savedAt: 0, ...half(p) });
     // a scene change is not a crash: clear the start-up flag so the page
     // doesn't drop to lite quality
     await page.evaluate((d) => { localStorage.setItem("worldshard-save-v1", d); sessionStorage.removeItem("worldshard-booting"); }, data);
@@ -200,12 +205,12 @@ try {
     const before = await page.evaluate(() => JSON.parse(window.wsSettings).view);
     await page.evaluate(() => {
       const el = document.getElementById("s-view");
-      el.value = 6000;
+      el.value = 3000;
       el.dispatchEvent(new Event("input"));
     });
     // (software rendering can take several seconds a frame here)
-    await page.waitForFunction(() => JSON.parse(window.wsSettings).view === 6000, { timeout: 90000, polling: 250 });
-    note(`settings: land view distance ${before} km -> 6000 km applied`);
+    await page.waitForFunction(() => JSON.parse(window.wsSettings).view === 3000, { timeout: 90000, polling: 250 });
+    note(`settings: land view distance ${before} km -> 3000 km applied`);
     // put it back, and close the panels
     await page.evaluate((v) => {
       const el = document.getElementById("s-view");
@@ -239,7 +244,8 @@ try {
     ["38-headland-cliffs", { x: -575013, z: 1595389, fly: 1, y: 90, yaw: 0.75, pitch: 0.0, hours: 16 }],
     ["39-tableland-escarpment", { x: -572326, z: 806442, yaw: 1.571, pitch: 0.06, hours: 15 }],
   ];
-  for (const [name, v, mustHave, mustNot] of jumps) {
+  for (const [name, v0, mustHave, mustNot] of jumps) {
+    const v = half(v0);
     try {
       const req = `${Date.now()};${v.x};${v.z};${v.yaw};${v.pitch};${v.hours};${v.fly ? 1 : 0};${v.y ?? 0}`;
       await page.evaluate((r) => localStorage.setItem("worldshard-travel", r), req);
@@ -267,7 +273,7 @@ try {
   // breaking a tree with the voxel engine: back in the South's dark forest, the game faces the nearest tree
   // and strikes its trunk until it falls (the page key "worldshard-break-test" asks for it)
   try {
-    const v = { x: -126106, z: 897290, yaw: 0.0, pitch: 0.0, hours: 13 };
+    const v = half({ x: -126106, z: 897290, yaw: 0.0, pitch: 0.0, hours: 13 });
     const req = `${Date.now()};${v.x};${v.z};${v.yaw};${v.pitch};${v.hours};0;0`;
     await page.evaluate((r) => localStorage.setItem("worldshard-travel", r), req);
     await page.waitForFunction((x, z) => {
@@ -325,7 +331,7 @@ try {
   // water (the voxel engine's): on a Southwest beach ten metres from the sea, the waves come in; then the game
   // digs a trench from the player's feet to the sea (the page key "worldshard-water-test") and the sea runs in
   try {
-    const v = { x: -1218496, z: 1022480, yaw: 3.927, pitch: -0.2, hours: 11 };
+    const v = half({ x: -1218496, z: 1022480, yaw: 3.927, pitch: -0.2, hours: 11 });
     const req = `${Date.now()};${v.x};${v.z};${v.yaw};${v.pitch};${v.hours};0;0`;
     await page.evaluate((r) => localStorage.setItem("worldshard-travel", r), req);
     await page.waitForFunction((x, z) => {

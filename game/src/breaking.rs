@@ -31,7 +31,7 @@ use worldshard::fluid;
 use worldshard::meshgen::{self, model, PropKind, Tint, MODELS, PROP_CELL};
 use worldshard::save::{Edit, MAX_EDITS};
 use worldshard::voxel::shell::{place, prepare, Breakable, Chunks, Cubes, Place, Shell};
-use worldshard::worldgen::Terrain;
+use worldshard::world::Terrain;
 
 use crate::{now_ms, page_get, page_set_text, plant_material, to_mesh, Anchor, FlyButton, GameWorld, GroundMaterial, Mats, ModelAssets, Plants, Player, Quality};
 

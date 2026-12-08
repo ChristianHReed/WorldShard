@@ -2,7 +2,7 @@
 use std::time::Instant;
 use worldshard::lod;
 use worldshard::meshgen::{self, GRASS_CELL, PROP_CELL, DETAIL_CELL};
-use worldshard::worldgen::terrain::Terrain;
+use worldshard::world::Terrain;
 
 fn cells(x: f64, z: f64, cell: f64, r: f64) -> Vec<(i64, i64)> {
     let n = (r / cell).ceil() as i64 + 1;
@@ -25,7 +25,7 @@ fn main() {
     println!("terrain made: {:.0} ms", t0.elapsed().as_secs_f64() * 1e3);
     if std::env::args().any(|a| a == "beach") {
         // land a few metres from the open sea, near the Southwest beach scene, facing the sea
-        let (bx, bz) = (-1218486.0, 1022431.0);
+        let (bx, bz) = (-609243.0, 511215.5);
         let mut best = None;
         for r in 0..200 {
             for a in 0..32 {
@@ -69,7 +69,7 @@ fn main() {
     if std::env::args().any(|a| a == "water") {
         use worldshard::fluid::{self, Spec, Zone, Waves};
         // a beach, a river and lava (found by searching the terrain), each with a zone of 96 columns (48 m)
-        let find = |want: &dyn Fn(&worldshard::worldgen::terrain::Sample) -> bool| {
+        let find = |want: &dyn Fn(&worldshard::world::Sample) -> bool| {
             for r in 0..4000 {
                 let a = r as f64 * 2.399;
                 let d = 3000.0 + r as f64 * 350.0;
@@ -79,8 +79,8 @@ fn main() {
             None
         };
         let spots = [
-            ("beach", Some((-1218496.0, 1022480.0))),
-            ("river", Some((-1058754.0, 33900.0))),
+            ("beach", Some((-609248.0, 511240.0))),
+            ("river", Some((-529377.0, 16950.0))),
             ("lava", find(&|s| s.glow > 0.5)),
         ];
         for (name, spot) in spots {
@@ -124,7 +124,7 @@ fn main() {
             for yaw in [0.0, 2.1, 4.2] {
                 let eye = Eye { x: p.x, y, z: p.z, above: 1.7, yaw, half_fov: 0.9 }.settled();
                 let a = Instant::now();
-                let h = Horizon::new(&t, [eye.x, eye.y, eye.z], 400_000.0);
+                let h = Horizon::new(&t, [eye.x, eye.y, eye.z], 200_000.0);
                 let hm = a.elapsed().as_secs_f64() * 1e3;
                 let a = Instant::now();
                 let (with, nv) = tiles::select(&t, &eye, 0.8, lod::DEFAULT_VIEW, Some(&h), &mut tops);
@@ -139,7 +139,7 @@ fn main() {
     }
     let (x, z) = meshgen::spawn_point();
     let y = meshgen::ground_under(&t, x, z, 1e9) + 1.7;
-    for (name, k, view, pr, dr, gr) in [("full", 1.0, lod::DEFAULT_VIEW, 520.0, 44.0, 56.0), ("phone", 0.8, lod::DEFAULT_VIEW, 320.0, 30.0, 40.0), ("lite", 0.6, 2_600_000.0, 200.0, 0.0, 0.0)] {
+    for (name, k, view, pr, dr, gr) in [("full", 1.0, lod::DEFAULT_VIEW, 520.0, 44.0, 56.0), ("phone", 0.8, lod::DEFAULT_VIEW, 320.0, 30.0, 40.0), ("lite", 0.6, 1_300_000.0, 200.0, 0.0, 0.0)] {
         let s = Instant::now();
         let keys = lod::select_kv([x, y, z], 1.7, k, view);
         let sel = s.elapsed().as_secs_f64() * 1e3;

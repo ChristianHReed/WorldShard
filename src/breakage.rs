@@ -327,8 +327,8 @@ pub fn linear_to_srgb(c: f32) -> f32 {
 
 /// What the ground is made of under its surface (sRGB 0..1), as a first pass: rock in rocky places, the
 /// canyon and the heights; sand where it is sandy; else brown soil.
-pub fn soil_colour(s: &crate::worldgen::terrain::Sample) -> [f64; 3] {
-    if s.canyon || s.rock >= 0.5 || s.h > 4200.0 {
+pub fn soil_colour(s: &crate::world::Sample) -> [f64; 3] {
+    if s.canyon || s.rock >= 0.5 || s.h > 4200.0 * crate::world::S {
         [0.47, 0.44, 0.40]
     } else if s.sand > 0.5 {
         [0.72, 0.62, 0.45]
@@ -341,7 +341,7 @@ pub fn soil_colour(s: &crate::worldgen::terrain::Sample) -> [f64; 3] {
 /// below its lowest corner (`at` places it). The top is the terrain's two triangles with their colours,
 /// normals and ground detail; the sides and bottom close it (hidden until a hole reaches them), and its
 /// inside is soil.
-pub fn ground_patch(t: &crate::worldgen::Terrain, p: (i64, i64)) -> (Shell, Place) {
+pub fn ground_patch(t: &crate::world::Terrain, p: (i64, i64)) -> (Shell, Place) {
     use crate::meshgen::ground_look;
     let (x0, z0, cell) = patch_corner(p);
     let h = |x: f64, z: f64| t.height(x, z);
@@ -655,7 +655,7 @@ mod tests {
     /// the finest terrain chunk's vertices), digs into soil, and you stand at the bottom of the hole.
     #[test]
     fn a_patch_of_ground_matches_the_terrain_and_digs_into_soil() {
-        let t = crate::worldgen::Terrain::new();
+        let t = crate::world::Terrain::new();
         let (sx, sz) = crate::meshgen::spawn_point();
         let p = patch_of(sx, sz);
         let (x0, z0, cell) = patch_corner(p);

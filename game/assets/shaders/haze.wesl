@@ -93,7 +93,7 @@ fn giant_shadow(p: vec3<f32>) -> f32 {
             continue;
         }
         let r = b.w / lhl;
-        let t0 = max(3000.0, t_mid - r);
+        let t0 = max(1500.0, t_mid - r);
         let t1 = t_mid + r;
         var worst = -1e9;
         for (var i = 0; i < SHADOW_STEPS; i = i + 1) {
@@ -101,7 +101,7 @@ fn giant_shadow(p: vec3<f32>) -> f32 {
             let q = p + l * t;
             worst = max(worst, peak_top(a, b, distance(q.xz, c)) - q.y);
         }
-        let soft = 400.0 + 0.004 * t_mid;
+        let soft = 200.0 + 0.004 * t_mid;
         shade = max(shade, smoothstep(-soft, soft, worst));
     }
     return shade * hz.sun_dir.w;
@@ -178,7 +178,10 @@ fn ashlar(along: f32, y: f32) -> f32 {
 // with thin layers inside, dust on the benches, dark old rock in the inner
 // gorge, and less light from the sky the deeper it goes. Linear colour.
 // From far off the beds blend together rather than flicker.
-fn strata(y: f32, up: f32, dist: f32) -> vec3<f32> {
+fn strata(y_here: f32, up: f32, dist_here: f32) -> vec3<f32> {
+    // (in the full-size world's metres: the canyon and its beds are half size)
+    let y = y_here * 2.0;
+    let dist = dist_here * 2.0;
     let t = y / 1150.0 + 0.35 * sin(y / 2900.0) + 0.2 * sin(y / 1370.0 + 1.3);
     let b = t - 5.0 * floor(t / 5.0);
     var c = vec3<f32>(0.60, 0.46, 0.38);

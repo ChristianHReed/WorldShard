@@ -4,7 +4,7 @@
 //! draw wherever you stand or fly.
 
 use crate::worldgen::island::{EX, EY, HX, HY};
-use crate::worldgen::terrain::{range_peak_spots, to_world, CLOUD_R, LAND_R};
+use crate::world::{range_peak_spots, to_world, CLOUD_R, LAND_R, S};
 
 /// The root square covers the whole Rim Sea (±16,777 km).
 pub const ROOT_SIZE: f64 = 33_554_432.0;
@@ -81,7 +81,7 @@ impl NodeKey {
     }
     /// Entirely past the Cloudwall: nothing to draw.
     pub fn beyond_cloudwall(&self) -> bool {
-        self.distance_to(0.0, 0.0) > CLOUD_R + 200_000.0
+        self.distance_to(0.0, 0.0) > CLOUD_R + 200_000.0 * S
     }
 }
 
@@ -92,8 +92,8 @@ pub fn view_distance(above: f64) -> f64 {
 }
 
 /// Land is drawn this far by default: across the whole island, so the
-/// giants and their range show from any shore.
-pub const DEFAULT_VIEW: f64 = 3_600_000.0;
+/// giants and their range show from any shore (1,800 km in the half-size world).
+pub const DEFAULT_VIEW: f64 = 3_600_000.0 * S;
 
 /// How far land is drawn, given the player's chosen distance.
 pub fn view_distance_with(above: f64, chosen: f64) -> f64 {
@@ -103,15 +103,16 @@ pub fn view_distance_with(above: f64, chosen: f64) -> f64 {
 /// Chunks over the giant peaks and their range stay detailed from any
 /// distance, so their outlines stay sharp on the horizon.
 pub fn over_a_peak(k: &NodeKey) -> bool {
-    if k.size() <= 80_000.0 {
+    // (the sizes are the full-size world's, scaled with it)
+    if k.size() <= 80_000.0 * S {
         return false;
     }
-    let giants = [(to_world(EX, EY), 120_000.0), (to_world(HX, HY), 60_000.0)];
+    let giants = [(to_world(EX, EY), 120_000.0 * S), (to_world(HX, HY), 60_000.0 * S)];
     if giants.iter().any(|&((px, pz), r)| k.distance_to(px, pz) < r) {
         return true;
     }
     // the tall range peaks around Everest, a little less finely
-    k.size() > 140_000.0 && range_peak_spots().iter().any(|&(px, pz, top)| top > 100_000.0 && k.distance_to(px, pz) < 0.3 * top)
+    k.size() > 140_000.0 * S && range_peak_spots().iter().any(|&(px, pz, top)| top > 100_000.0 * S && k.distance_to(px, pz) < 0.3 * top)
 }
 
 /// The chunks to draw for a camera at `cam` (x, y, z) standing `above` metres
@@ -170,7 +171,8 @@ mod tests {
 
     #[test]
     fn selection_tiles_the_ground_once() {
-        let cam = [-905_738.0, 385.0, 522_928.0];
+        // (the spawn point)
+        let cam = [-452_869.0, 75.0, 261_464.0];
         let keys = select(cam, 1.7);
         assert!(keys.len() < 440, "{} chunks", keys.len());
         assert_eq!(keys[0].level, MAX_LEVEL);
@@ -181,7 +183,7 @@ mod tests {
 
     #[test]
     fn high_flight_is_coarse() {
-        let keys = select([0.0, 120_000.0, 0.0], 115_000.0);
+        let keys = select([0.0, 60_000.0, 0.0], 57_500.0);
         assert!(keys.len() < 250, "{} chunks", keys.len());
         assert!(keys.iter().all(|k| k.level < MAX_LEVEL));
     }
