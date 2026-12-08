@@ -98,20 +98,24 @@ try {
   await new Promise((r) => setTimeout(r, 6000));
   await page.screenshot({ path: `${out}/1-start.png` });
   note(`screenshot 1-start.png (chunks: ${await page.evaluate(() => window.wsChunks || "?")})`);
-  // turn right round: the land that was behind (loaded coarse) is filled in as it comes into view, with no holes
-  await page.focus("#bevy");
-  await page.keyboard.down("ArrowLeft");
-  await new Promise((r) => setTimeout(r, 1750));
-  await page.keyboard.up("ArrowLeft");
-  note(`turned round (chunks: ${await page.evaluate(() => window.wsChunks || "?")})`);
+  // turn right round (by asking to travel to the same spot facing the other way): the land that was behind
+  // (loaded coarse) is filled in as it comes into view, with no holes
+  const here = (await page.evaluate(() => window.wsPlayer || "")).split(",").map(Number);
+  if (here.length >= 3 && here.every((v) => Number.isFinite(v))) {
+    const req = `${Date.now()};${here[0]};${here[1]};${here[2] + Math.PI};0.05;9;0;0`;
+    await page.evaluate((r) => localStorage.setItem("worldshard-travel", r), req);
+  }
+  await new Promise((r) => setTimeout(r, 1500));
+  note(`turned round (chunks: ${await page.evaluate(() => window.wsChunks || "?")}; facing ${await page.evaluate(() => (window.wsPlayer || "").split(",")[2])})`);
   await new Promise((r) => setTimeout(r, 1500));
   await page.screenshot({ path: `${out}/1b-turned-round-soon.png` });
   await new Promise((r) => setTimeout(r, 8000));
   await page.screenshot({ path: `${out}/1c-turned-round-later.png` });
   note(`screenshots 1b-turned-round-soon.png, 1c-turned-round-later.png (chunks: ${await page.evaluate(() => window.wsChunks || "?")})`);
-  await page.keyboard.down("ArrowLeft");
-  await new Promise((r) => setTimeout(r, 1750));
-  await page.keyboard.up("ArrowLeft");
+  if (here.length >= 3 && here.every((v) => Number.isFinite(v))) {
+    const back = `${Date.now()};${here[0]};${here[1]};${here[2]};0.05;9;0;0`;
+    await page.evaluate((r) => localStorage.setItem("worldshard-travel", r), back);
+  }
   await page.focus("#bevy");
   await page.keyboard.down("KeyW");
   await new Promise((r) => setTimeout(r, 8000));
