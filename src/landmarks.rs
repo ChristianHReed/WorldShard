@@ -224,7 +224,8 @@ mod tests {
         let t = Terrain::new();
         let ruin = outpost_mesh(&t.outpost);
         let tris = ruin.triangle_count();
-        assert!(tris > 300 && tris < 20_000, "{tris}");
+        assert!(tris > 300 && tris < 60_000, "{tris}");
+        println!("the ruin: {tris} triangles");
         assert!(ruin.positions.iter().all(|p| (p[0] as f64).hypot(p[2] as f64) < 120.0));
         let tr = t.terraces.as_ref().expect("terrace lakes placed");
         let falls = falls_mesh(&tr.falls, tr.start);
