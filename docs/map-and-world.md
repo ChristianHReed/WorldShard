@@ -129,10 +129,10 @@ Lakes and forest, more swampy.
 ## Changing the world (v1.2)
 The world is made with the designer's voxel engine (decided 2026-12-07 and 2026-12-08; details in `roadmap.md`).
 - **Breaking and digging (live):** things look like smooth models until broken, then break into voxel pieces with flat cut faces. Trees, bushes, rocks, houses and the ground near the player can be broken; what isn't held up falls. Holes go 3 m deep for now. What is broken stays broken (saved); nothing grows back.
-- **Water (in review):** water flows, spreads and fills holes as in the engine. The sea, lakes and rivers go on beyond what is simulated, so a hole dug from the shore fills from the whole sea and a disturbed river keeps running. The sea has gentle swells (under a metre) that wash up the beaches; storms will bring bigger ones.
-- **Lava (in review):** flows and fills holes too, but thick and slow, and hardens to rock where it meets water.
-- **Under dug ground (in review):** grass and small plants go with it, and a tree whose foot is dug out falls over.
+- **Water (live):** water flows, spreads and fills holes as in the engine. The sea, lakes and rivers go on beyond what is simulated, so a hole dug from the shore fills from the whole sea and a disturbed river keeps running. The sea has gentle swells (under a metre) that wash up the beaches; storms will bring bigger ones.
+- **Lava (live):** flows and fills holes too, but thick and slow, and hardens to rock where it meets water.
+- **Under dug ground (live):** grass and small plants go with it, and a tree whose foot is dug out falls over.
 
 ## Look
 - **Art direction:** the look of *Zelda: Breath of the Wild*.
-- **Water (in review):** the look of the voxel engine's farm demo: see-through turquoise with the bed showing, sky reflections, sun glints and white streaks where it runs.
+- **Water (live):** the look of the voxel engine's farm demo: see-through turquoise with the bed showing, sky reflections, sun glints and white streaks where it runs.
