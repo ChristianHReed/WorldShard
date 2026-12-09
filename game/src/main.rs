@@ -11,9 +11,9 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
-use bevy::asset::{AssetId, AssetMetaCheck, RenderAssetUsages};
-use bevy::image::{ImageAddressMode, ImageFilterMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
+use bevy::asset::{AssetMetaCheck, RenderAssetUsages};
 use bevy::input::mouse::MouseMotion;
 use bevy::camera::primitives::Aabb;
 use bevy::light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap, NotShadowCaster};
@@ -71,6 +71,8 @@ struct Quality {
     shadow_map: usize,
     /// Land is drawn this far (metres).
     view: f64,
+    /// The 10 cm grid (single grass blades and flowers, finer breaking); phones use 20 cm.
+    fine: bool,
     name: &'static str,
 }
 
@@ -80,7 +82,7 @@ struct DeviceQuality(Quality);
 
 impl Quality {
     fn detect() -> Quality {
-        let full = Quality { scale: None, split_k: lod::SPLIT_K, prop_radius: 520.0, near_radius: 100.0, detail_radius: 44.0, grass_radius: 56.0, msaa: true, shadow_distance: 400.0, cascades: 1, shadow_map: 2048, view: lod::DEFAULT_VIEW, name: "full" };
+        let full = Quality { scale: None, split_k: lod::SPLIT_K, prop_radius: 520.0, near_radius: 100.0, detail_radius: 44.0, grass_radius: 56.0, msaa: true, shadow_distance: 400.0, cascades: 1, shadow_map: 2048, view: lod::DEFAULT_VIEW, fine: true, name: "full" };
         #[cfg(target_arch = "wasm32")]
         {
             let Some(w) = web_sys::window() else { return full };
@@ -95,10 +97,10 @@ impl Quality {
                 .map_or(false, |v| v == "lite");
             let phone = iw.min(ih) < 700.0;
             if lite {
-                return Quality { scale: Some(dpr.min(0.75)), split_k: 0.6, prop_radius: 200.0, near_radius: 50.0, detail_radius: 0.0, grass_radius: 0.0, msaa: false, shadow_distance: 0.0, cascades: 1, shadow_map: 512, view: 1_300_000.0, name: "lite" };
+                return Quality { scale: Some(dpr.min(0.75)), split_k: 0.6, prop_radius: 200.0, near_radius: 50.0, detail_radius: 0.0, grass_radius: 0.0, msaa: false, shadow_distance: 0.0, cascades: 1, shadow_map: 512, view: 1_300_000.0, fine: false, name: "lite" };
             }
             if phone {
-                return Quality { scale: Some(dpr.min(1.0)), split_k: 0.8, prop_radius: 320.0, near_radius: 70.0, detail_radius: 30.0, grass_radius: 40.0, msaa: true, shadow_distance: 160.0, cascades: 1, shadow_map: 1024, view: lod::DEFAULT_VIEW, name: "phone" };
+                return Quality { scale: Some(dpr.min(1.0)), split_k: 0.8, prop_radius: 320.0, near_radius: 70.0, detail_radius: 30.0, grass_radius: 40.0, msaa: true, shadow_distance: 160.0, cascades: 1, shadow_map: 1024, view: lod::DEFAULT_VIEW, fine: false, name: "phone" };
             }
             return Quality { scale: Some(dpr.min(1.5)), ..full };
         }
@@ -528,7 +530,6 @@ fn main() {
         .insert_resource(Streamer::default())
         .init_resource::<water::WaterZone>()
         .insert_resource(Plants::default())
-        .insert_resource(MipDone::default())
         .insert_resource(TexSamples::default())
         .insert_resource(BreakMode::default())
         .insert_resource(Breakage::default())
@@ -553,7 +554,6 @@ fn main() {
         .add_systems(Update, (apply_settings, web_bridge).before(move_player))
         .add_systems(Update, show_city_pieces.after(stream_plants))
         .add_systems(Update, load_regions.before(stream_plants))
-        .add_systems(Update, add_mipmaps)
         .add_systems(Update, log_memory)
         .add_systems(
             Update,
@@ -918,6 +918,7 @@ fn setup(
     // what was broken and dug, put back as the player comes near it (see breaking.rs)
     let mut bk = Breakage::with_edits(edits);
     bk.inv = inv;
+    bk.fine = quality.fine;
     commands.insert_resource(bk);
     commands.insert_resource(player);
     commands.insert_resource(Kinds(PropKinds::build()));
@@ -1302,7 +1303,7 @@ fn stream_world(
         if st.grass.contains_key(&(i, j)) {
             continue;
         }
-        let e = meshgen::grass_cell_except(t, i, j, &|x, z| dug_away(&bk, t, x, z)).map(|m| {
+        let e = meshgen::grass_cell_except(t, i, j, q.fine, &|x, z| dug_away(&bk, t, x, z)).map(|m| {
             let (x, z) = ((i as f64 + 0.5) * GRASS_CELL, (j as f64 + 0.5) * GRASS_CELL);
             spawn_anchored(&mut commands, &mut assets, Anchor { x, y: 0.0, z }, vec![(m, mats.plants.clone())])
         });
@@ -1365,74 +1366,60 @@ fn view_first(cells: &mut Vec<(i64, i64)>, cell: f64, eye: &Eye) {
 // Plants and rocks: real models near the player, stand-ins further out
 // ---------------------------------------------------------------------
 
-/// The MegaKit models (one mesh per part) and their textures.
+/// The models, made with the voxel engine's builders (`worldshard::models`): one mesh per part, and the
+/// model's triangles kept for breaking it.
 #[derive(Resource)]
 struct ModelAssets {
-    /// Each model's parts, while it is loaded (see `load_regions`).
+    /// Each model's parts, while it is loaded (see `load_regions`), and their bounds (the meshes live on the
+    /// graphics chip only, so the bounds are kept here for culling).
     parts: Vec<Option<Vec<Handle<Mesh>>>>,
-    textures: HashMap<&'static str, Handle<Image>>,
-    /// Textures with cut-out leaves (their mipmaps keep the leaves full).
-    masked: HashSet<AssetId<Image>>,
+    bounds: Vec<Vec<Aabb>>,
+    data: Vec<Option<Arc<worldshard::models::ModelData>>>,
     /// Models asked for on the spot, outside the loaded sets (kept until
     /// the sets change).
     extra: HashSet<u16>,
 }
 
-const TEXTURES: &[(&str, bool)] = &[
-    ("Bark_NormalTree.png", true),
-    ("Bark_DeadTree.png", false),
-    ("Bark_TwistedTree.png", false),
-    ("Leaves_NormalTree_C.png", true),
-    ("Leaf_Pine_C.png", true),
-    ("Leaves_TwistedTree_Green.png", true),
-    ("Leaves.png", true),
-    ("Flowers.png", true),
-    ("Grass.png", false),
-    ("Mushrooms.png", false),
-    ("PathRocks_Diffuse.png", false),
-    ("Rocks_Diffuse.png", false),
-    ("Rocks_Desert_Diffuse.png", false),
-    ("T_WoodTrim_BaseColor.png", false),
-    ("T_Plaster_BaseColor.png", false),
-    ("T_UnevenBrick_BaseColor.png", false),
-    ("T_RoundTiles_BaseColor.png", false),
-    ("T_RockTrim_BaseColor.png", false),
-    ("T_Brick_BaseColor.png", false),
-    ("T_MetalOrnaments_BaseColor.png", false),
-];
-
 fn empty_model_assets() -> ModelAssets {
-    ModelAssets { parts: vec![None; MODELS.len()], textures: HashMap::new(), masked: HashSet::new(), extra: HashSet::new() }
+    ModelAssets { parts: vec![None; MODELS.len()], bounds: vec![Vec::new(); MODELS.len()], data: vec![None; MODELS.len()], extra: HashSet::new() }
 }
 
-/// Start loading a model and its textures, if they aren't already.
-fn ensure_model(server: &AssetServer, ma: &mut ModelAssets, m: u16) {
-    let info = &MODELS[m as usize];
-    if ma.parts[m as usize].is_none() {
-        ma.parts[m as usize] = Some((0..info.parts.len()).map(|p| server.load(format!("models/{}.gltf#Mesh0/Primitive{}", info.name, p))).collect());
+/// Build a model, if it isn't already.
+fn ensure_model(meshes: &mut Assets<Mesh>, ma: &mut ModelAssets, m: u16) {
+    if ma.parts[m as usize].is_some() {
+        return;
     }
-    for file in meshgen::model_textures(m) {
-        if !ma.textures.contains_key(file) {
-            // kept on the CPU side only until its mipmaps are made (see add_mipmaps);
-            // then it moves to the graphics chip once, without a second copy
-            let h: Handle<Image> = server
-                .load_builder()
-                .with_settings(|s: &mut ImageLoaderSettings| {
-                    s.asset_usage = RenderAssetUsages::MAIN_WORLD;
-                })
-                .load(format!("textures/{file}"));
-            if TEXTURES.iter().any(|&(f, mask)| f == file && mask) {
-                ma.masked.insert(h.id());
-            }
-            ma.textures.insert(file, h);
-        }
+    let start = now_ms();
+    let data = meshgen::model_data(m);
+    let mut bounds = Vec::new();
+    let handles = data
+        .parts
+        .iter()
+        .map(|p| {
+            let md = MeshData {
+                positions: p.positions.clone(),
+                normals: p.normals.clone(),
+                colors: p.srgb.iter().map(|c| meshgen::lin3(*c)).collect(),
+                indices: p.indices.clone(),
+                uvs: Vec::new(),
+            };
+            let (mesh, aabb) = to_mesh(md);
+            bounds.push(aabb);
+            meshes.add(mesh)
+        })
+        .collect();
+    let ms = now_ms() - start;
+    if ms > 20.0 {
+        info!("WorldShard built {} ({} triangles) in {:.0} ms", MODELS[m as usize].name, data.triangle_count(), ms);
     }
+    ma.parts[m as usize] = Some(handles);
+    ma.bounds[m as usize] = bounds;
+    ma.data[m as usize] = Some(Arc::new(data));
 }
 
-/// A model whose parts and textures have all arrived.
-fn model_ready(ma: &ModelAssets, meshes: &Assets<Mesh>, mips: &MipDone, m: u16) -> bool {
-    let Some(parts) = &ma.parts[m as usize] else { return false };
-    parts.iter().all(|h| meshes.contains(h.id())) && meshgen::model_textures(m).iter().all(|f| ma.textures.get(f).is_some_and(|h| mips.done.contains(&h.id())))
+/// A model that has been built.
+fn model_ready(ma: &ModelAssets, m: u16) -> bool {
+    ma.parts[m as usize].is_some()
 }
 
 /// Which model sets are loaded (each region's plants and rocks, and the
@@ -1448,12 +1435,10 @@ struct RegionLoad {
 /// regions around the player take up memory.
 fn load_regions(
     time: Res<Time>,
-    server: Res<AssetServer>,
     w: Res<GameWorld>,
     pl: Res<Player>,
     mut ma: ResMut<ModelAssets>,
     mut rl: ResMut<RegionLoad>,
-    mut pt: ResMut<Plants>,
 ) {
     rl.wait -= time.delta_secs();
     if rl.wait > 0.0 {
@@ -1468,9 +1453,6 @@ fn load_regions(
         if want[k] && !rl.loaded[k] {
             rl.loaded[k] = true;
             changed = true;
-            for m in meshgen::set_models(k) {
-                ensure_model(&server, &mut ma, m);
-            }
         } else if rl.loaded[k] && !keep[k] {
             rl.loaded[k] = false;
             changed = true;
@@ -1486,55 +1468,48 @@ fn load_regions(
     for m in 0..MODELS.len() {
         if !needed.contains(&(m as u16)) {
             ma.parts[m] = None;
+            ma.data[m] = None;
         }
     }
-    let tex: HashSet<&str> = needed.iter().flat_map(|&m| meshgen::model_textures(m)).collect();
-    ma.textures.retain(|f, _| tex.contains(f));
-    pt.materials.retain(|(part, tint), _| meshgen::part_texture(part, *tint).is_none_or(|f| tex.contains(f)));
     let names: Vec<&str> = (0..7).filter(|&k| rl.loaded[k]).map(|k| meshgen::LOAD_SETS[k]).collect();
     info!("WorldShard models for: {}", names.join(", "));
     page_set_text("wsLoaded", &names.join(","));
 }
 
-/// One material per (part, tint), made the first time it is needed.
+/// One material per (part, tint), made the first time it is needed. The models carry their colours per vertex;
+/// the tint shifts them by where a thing stands (darker leaves in the dark forest, warmer stone in the desert,
+/// plaster and roofs varying from house to house).
 fn plant_material(
     cache: &mut HashMap<(&'static str, Tint), Handle<StandardMaterial>>,
     materials: &mut Assets<StandardMaterial>,
-    ma: &ModelAssets,
     part: &'static str,
     tint: Tint,
 ) -> Handle<StandardMaterial> {
     if let Some(h) = cache.get(&(part, tint)) {
         return h.clone();
     }
-    if let Some(h) = village_material(materials, ma, part, tint) {
-        cache.insert((part, tint), h.clone());
-        return h;
-    }
-    let file = meshgen::part_texture(part, tint).unwrap_or("Rocks_Diffuse.png");
-    let mask = TEXTURES.iter().any(|&(f, m)| f == file && m);
-    let rough = if part.starts_with("Bark") {
-        0.95
-    } else if part.starts_with("Leaves") {
-        0.8
-    } else if part == "Flowers" || part == "Mushrooms" {
-        0.7
-    } else if part == "Grass" {
-        0.85
-    } else {
-        0.9
-    };
-    let foliage = part.starts_with("Leaves") || part == "Grass";
-    let c = match (foliage, tint) {
-        (true, Tint::Dark) => [0.55, 0.68, 0.58],
-        (true, Tint::Swamp) => [0.82, 0.86, 0.62],
-        (true, Tint::Dry) => [1.0, 0.95, 0.66],
+    let foliage = matches!(part, "Leaves" | "Needles" | "Plant");
+    let c = match (part, tint) {
+        (_, Tint::Dark) if foliage => [0.62, 0.74, 0.64],
+        (_, Tint::Swamp) if foliage => [0.85, 0.88, 0.66],
+        (_, Tint::Dry) if foliage => [1.0, 0.95, 0.7],
+        ("Stone", Tint::Desert) => [1.0, 0.88, 0.72],
+        ("Plaster", Tint::Dry) => [1.0, 0.95, 0.86],
+        ("Plaster", Tint::Desert) => [1.0, 0.9, 0.78],
+        ("Plaster", Tint::Dark) => [0.93, 0.95, 0.99],
+        ("Roof", Tint::Dry) => [0.94, 0.9, 0.84],
+        ("Roof", Tint::Desert) => [1.0, 0.9, 0.8],
+        ("Roof", Tint::Dark) => [0.86, 0.89, 0.95],
         _ => [1.0, 1.0, 1.0],
+    };
+    let rough = match part {
+        "Leaves" | "Needles" => 0.8,
+        "Plant" | "Fungus" | "Fruit" => 0.7,
+        "Roof" => 0.85,
+        _ => 0.92,
     };
     let h = materials.add(StandardMaterial {
         base_color: Color::srgb(c[0], c[1], c[2]),
-        base_color_texture: ma.textures.get(file).cloned(),
-        alpha_mode: if mask { AlphaMode::Mask(0.5) } else { AlphaMode::Opaque },
         double_sided: true,
         cull_mode: None,
         perceptual_roughness: rough,
@@ -1545,50 +1520,10 @@ fn plant_material(
     h
 }
 
-/// The bridge city's walls, roofs and trim (the Medieval Village MegaKit).
-/// The tint varies the plaster and roof colours from house to house.
-fn village_material(materials: &mut Assets<StandardMaterial>, ma: &ModelAssets, part: &str, tint: Tint) -> Option<Handle<StandardMaterial>> {
-    let file = match part {
-        "MI_WoodTrim" => "T_WoodTrim_BaseColor.png",
-        "MI_Plaster" => "T_Plaster_BaseColor.png",
-        "MI_UnevenBrick" => "T_UnevenBrick_BaseColor.png",
-        "MI_RoundTiles" => "T_RoundTiles_BaseColor.png",
-        "MI_RockTrim" => "T_RockTrim_BaseColor.png",
-        "MI_Brick" => "T_Brick_BaseColor.png",
-        "MI_MetalOrnaments" => "T_MetalOrnaments_BaseColor.png",
-        "MI_WindowGlass" => {
-            return Some(materials.add(StandardMaterial {
-                base_color: Color::srgb(0.16, 0.2, 0.26),
-                perceptual_roughness: 0.15,
-                reflectance: 0.5,
-                ..default()
-            }));
-        }
-        _ => return None,
-    };
-    let c = match (part, tint) {
-        ("MI_Plaster", Tint::Dry) => [1.0, 0.92, 0.78],
-        ("MI_Plaster", Tint::Desert) => [1.0, 0.86, 0.72],
-        ("MI_Plaster", Tint::Dark) => [0.9, 0.92, 0.95],
-        ("MI_RoundTiles", Tint::Dark) => [0.62, 0.68, 0.8],
-        ("MI_RoundTiles", Tint::Desert) => [1.0, 0.8, 0.66],
-        ("MI_RoundTiles", Tint::Dry) => [0.9, 0.78, 0.62],
-        _ => [1.0, 1.0, 1.0],
-    };
-    Some(materials.add(StandardMaterial {
-        base_color: Color::srgb(c[0], c[1], c[2]),
-        base_color_texture: ma.textures.get(file).cloned(),
-        perceptual_roughness: if part == "MI_MetalOrnaments" { 0.5 } else { 0.9 },
-        metallic: if part == "MI_MetalOrnaments" { 0.6 } else { 0.0 },
-        reflectance: 0.2,
-        double_sided: true,
-        cull_mode: None,
-        ..default()
-    }))
-}
-
 #[derive(Resource, Default)]
 struct Plants {
+    /// frames streamed (with how many near cells are in, published as `wsPlants` for the smoke test)
+    frames: u64,
     placements: HashMap<(i64, i64), Vec<Placement>>,
     near: HashMap<(i64, i64), Entity>,
     far: HashMap<(i64, i64), Option<Entity>>,
@@ -1623,8 +1558,11 @@ fn spawn_models(
         let Some(handles) = &ma.parts[p.model as usize] else { continue };
         let tf = Transform { translation: Vec3::from_array(p.pos), rotation: Quat::from_rotation_y(p.rot), scale: Vec3::splat(p.scale) };
         for (k, &part) in info.parts.iter().enumerate() {
-            let mat = plant_material(cache, materials, ma, part, p.tint);
+            let mat = plant_material(cache, materials, part, p.tint);
             let mut e = commands.spawn((Mesh3d(handles[k].clone()), MeshMaterial3d(mat), tf, ChildOf(parent)));
+            if let Some(b) = ma.bounds[p.model as usize].get(k) {
+                e.insert(*b);
+            }
             if !cast_shadows {
                 e.insert(NotShadowCaster);
             }
@@ -1654,8 +1592,6 @@ fn stream_plants(
     pl: Res<Player>,
     q: Res<Quality>,
     mut pt: ResMut<Plants>,
-    server: Res<AssetServer>,
-    mips: Res<MipDone>,
     win: Query<&Window, With<bevy::window::PrimaryWindow>>,
     bk: Res<Breakage>,
 ) {
@@ -1675,7 +1611,7 @@ fn stream_plants(
     let ground = meshgen::ground_under(t, pl.x, pl.z, pl.y);
     let above = pl.y - ground;
     let eye = Eye { x: pl.x, y: pl.y, z: pl.z, above, yaw: pl.yaw, half_fov: half_fov(&win) };
-    let (near_want, mut far_want, detail_want) = if above < 400.0 {
+    let (near_want, far_want, detail_want) = if above < 400.0 {
         let all = cells_near(pl.x, pl.z, PROP_CELL, q.prop_radius);
         let mut near: Vec<(i64, i64)> = cells_near(pl.x, pl.z, PROP_CELL, q.near_radius);
         let near_set: HashSet<(i64, i64)> = near.iter().copied().collect();
@@ -1701,21 +1637,18 @@ fn stream_plants(
         if pt.near.contains_key(&c) {
             continue;
         }
-        let pl_list = pt.placements.entry(c).or_insert_with(|| meshgen::prop_placements(t, c.0, c.1));
+        let fine = q.fine;
+        let pl_list = pt.placements.entry(c).or_insert_with(|| {
+            let mut v = meshgen::prop_placements(t, c.0, c.1);
+            v.retain(|p| fine || !meshgen::blades_only_fine(p.model));
+            v
+        });
         let mut seen = HashSet::new();
-        let mut waiting = false;
         for p in pl_list.iter() {
-            if p.model != model::MINE && seen.insert(p.model) && !model_ready(&ma, &meshes, &mips, p.model) {
-                waiting = true;
-                if ma.parts[p.model as usize].is_none() {
-                    ensure_model(&server, &mut ma, p.model);
-                    ma.extra.insert(p.model);
-                }
+            if p.model != model::MINE && seen.insert(p.model) && !model_ready(&ma, p.model) {
+                ensure_model(&mut meshes, &mut ma, p.model);
+                ma.extra.insert(p.model);
             }
-        }
-        if waiting {
-            far_want.push(c);
-            continue;
         }
         let (x, z) = ((c.0 as f64 + 0.5) * PROP_CELL, (c.1 as f64 + 0.5) * PROP_CELL);
         let e = spawn_models(&mut commands, &mut meshes, &mut materials, &mut pt.materials, &ma, &mats.plants, &kinds.0, Anchor { x, y: 0.0, z }, pl_list, true, Some(c));
@@ -1759,6 +1692,10 @@ fn stream_plants(
         pt.placements.remove(&c);
     }
 
+    pt.frames += 1;
+    let done = near_want.iter().filter(|c| pt.near.contains_key(*c)).count();
+    page_set_text("wsPlants", &format!("{done}/{} {}", near_want.len(), pt.frames));
+
     // small plants right around the player
     let mut budget = if first { usize::MAX } else { 3 };
     for &c in &detail_want {
@@ -1769,20 +1706,16 @@ fn stream_plants(
             continue;
         }
         let (dcx, dcz) = ((c.0 as f64 + 0.5) * DETAIL_CELL, (c.1 as f64 + 0.5) * DETAIL_CELL);
-        let list: Vec<Placement> = meshgen::detail_placements(t, c.0, c.1).into_iter().filter(|p| !dug_away(&bk, t, dcx + p.pos[0] as f64, dcz + p.pos[2] as f64)).collect();
+        let list: Vec<Placement> = meshgen::detail_placements(t, c.0, c.1)
+            .into_iter()
+            .filter(|p| (q.fine || !meshgen::blades_only_fine(p.model)) && !dug_away(&bk, t, dcx + p.pos[0] as f64, dcz + p.pos[2] as f64))
+            .collect();
         let mut seen = HashSet::new();
-        let mut waiting = false;
         for p in &list {
-            if seen.insert(p.model) && !model_ready(&ma, &meshes, &mips, p.model) {
-                waiting = true;
-                if ma.parts[p.model as usize].is_none() {
-                    ensure_model(&server, &mut ma, p.model);
-                    ma.extra.insert(p.model);
-                }
+            if seen.insert(p.model) && !model_ready(&ma, p.model) {
+                ensure_model(&mut meshes, &mut ma, p.model);
+                ma.extra.insert(p.model);
             }
-        }
-        if waiting {
-            continue;
         }
         let e = (!list.is_empty()).then(|| {
             let (x, z) = ((c.0 as f64 + 0.5) * DETAIL_CELL, (c.1 as f64 + 0.5) * DETAIL_CELL);
@@ -1819,117 +1752,6 @@ fn show_city_pieces(pl: Res<Player>, w: Res<GameWorld>, q: Res<Quality>, mut pie
     }
 }
 
-/// Builds mipmaps for the plant textures as they arrive, so leaves and bark
-/// stay smooth in the distance instead of shimmering. Cut-out leaf textures
-/// keep the same amount of leaf in every mipmap.
-///
-/// Model textures load into the main world only. A couple a frame get their
-/// mipmaps here and are then handed to the render world, which takes them
-/// over: one upload each, and no second copy left behind. (All at once, a
-/// region's textures and their copies were more memory than an iPhone 11
-/// allows a page while the game starts.)
-#[derive(Resource, Default)]
-struct MipDone {
-    done: HashSet<AssetId<Image>>,
-    queue: std::collections::VecDeque<AssetId<Image>>,
-}
-
-const MIPS_PER_FRAME: usize = 2;
-
-fn add_mipmaps(
-    mut events: MessageReader<AssetEvent<Image>>,
-    mut images: ResMut<Assets<Image>>,
-    mut mips: ResMut<MipDone>,
-    mut samples: ResMut<TexSamples>,
-    ma: Option<Res<ModelAssets>>,
-) {
-    let Some(ma) = ma else { return };
-    for ev in events.read() {
-        let AssetEvent::LoadedWithDependencies { id } = ev else { continue };
-        if mips.done.contains(id) || mips.queue.contains(id) || !ma.textures.values().any(|h| h.id() == *id) {
-            continue;
-        }
-        mips.queue.push_back(*id);
-    }
-    for _ in 0..MIPS_PER_FRAME {
-        let Some(id) = mips.queue.pop_front() else { break };
-        if let Some(mut img) = images.get_mut(id) {
-            // a small copy first, for the colours of broken things (see breaking.rs)
-            let (w, h) = (img.texture_descriptor.size.width as usize, img.texture_descriptor.size.height as usize);
-            let fmt = img.texture_descriptor.format;
-            if fmt == TextureFormat::Rgba8UnormSrgb || fmt == TextureFormat::Rgba8Unorm {
-                if let Some(data) = img.data.as_ref().filter(|d| d.len() >= w * h * 4) {
-                    samples.0.insert(id, worldshard::breakage::TexSample::from_rgba(&data[..w * h * 4], w, h, 64));
-                }
-            }
-            make_mips(&mut img, ma.masked.contains(&id));
-            img.asset_usage = RenderAssetUsages::RENDER_WORLD;
-        }
-        mips.done.insert(id);
-    }
-}
-
-fn make_mips(img: &mut Image, masked: bool) {
-    let fmt = img.texture_descriptor.format;
-    if (fmt != TextureFormat::Rgba8UnormSrgb && fmt != TextureFormat::Rgba8Unorm) || img.texture_descriptor.mip_level_count > 1 {
-        return;
-    }
-    let (w, h) = (img.texture_descriptor.size.width as usize, img.texture_descriptor.size.height as usize);
-    let Some(base) = img.data.clone() else { return };
-    if base.len() != w * h * 4 {
-        return;
-    }
-    let cover = |d: &[u8], k: f32| d.chunks(4).filter(|p| p[3] as f32 * k >= 127.5).count() as f32 / (d.len() / 4) as f32;
-    let target = if masked { cover(&base, 1.0) } else { 0.0 };
-    let mut levels = vec![base];
-    let (mut cw, mut ch) = (w, h);
-    while cw > 1 || ch > 1 {
-        let (nw, nh) = ((cw / 2).max(1), (ch / 2).max(1));
-        let prev = levels.last().unwrap();
-        let mut next = vec![0u8; nw * nh * 4];
-        for y in 0..nh {
-            for x in 0..nw {
-                for c in 0..4 {
-                    let mut sum = 0u32;
-                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                        let sx = (x * 2 + dx).min(cw - 1);
-                        let sy = (y * 2 + dy).min(ch - 1);
-                        sum += prev[(sy * cw + sx) * 4 + c] as u32;
-                    }
-                    next[(y * nw + x) * 4 + c] = (sum / 4) as u8;
-                }
-            }
-        }
-        if masked && target > 0.0 {
-            let (mut lo, mut hi) = (0.5f32, 4.0f32);
-            for _ in 0..10 {
-                let mid = (lo + hi) / 2.0;
-                if cover(&next, mid) < target {
-                    lo = mid;
-                } else {
-                    hi = mid;
-                }
-            }
-            let k = (lo + hi) / 2.0;
-            for px in next.chunks_mut(4) {
-                px[3] = (px[3] as f32 * k).min(255.0) as u8;
-            }
-        }
-        levels.push(next);
-        cw = nw;
-        ch = nh;
-    }
-    img.texture_descriptor.mip_level_count = levels.len() as u32;
-    img.data = Some(levels.concat());
-    img.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
-        address_mode_u: ImageAddressMode::Repeat,
-        address_mode_v: ImageAddressMode::Repeat,
-        mag_filter: ImageFilterMode::Linear,
-        min_filter: ImageFilterMode::Linear,
-        mipmap_filter: ImageFilterMode::Linear,
-        ..default()
-    });
-}
 
 /// Draws everything relative to the camera, which always sits at x = z = 0.
 #[allow(clippy::type_complexity)]

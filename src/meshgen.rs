@@ -629,6 +629,46 @@ pub fn near_outpost(t: &Terrain, x: f64, z: f64) -> bool {
 }
 
 /// On (or right beside) the bridge city's deck, where nothing grows.
+/// On the Southeast farm's levelled ground (its own trees, crops and grass only).
+pub fn near_farm(x: f64, z: f64) -> bool {
+    let (fx, fz) = crate::models::farm::AT;
+    (x - fx).abs() < crate::models::farm::FADE && (z - fz).abs() < crate::models::farm::FADE
+}
+
+/// Where the farm has put something of its own on the ground (no wild grass there).
+pub fn farm_covered(x: f64, z: f64) -> bool {
+    let (fx, fz) = crate::models::farm::AT;
+    near_farm(x, z) && (crate::models::farm::covered((x - fx) as f32, (z - fz) as f32) || crate::models::farm::in_woods((x - fx) as f32, (z - fz) as f32))
+}
+
+/// The farm's things as placements in world metres (x, z), with the model each is.
+pub fn farm_things(fine: bool) -> Vec<(f64, f64, f32, f32, u16)> {
+    use crate::models::farm::{items, Kind, AT};
+    use model::*;
+    items(fine)
+        .into_iter()
+        .map(|it| {
+            let m = match it.kind {
+                Kind::House => FARMHOUSE,
+                Kind::Barn => BARN,
+                Kind::Well => WELL,
+                Kind::Haystack => HAYSTACK,
+                Kind::Cart => FARM_CART,
+                Kind::Fence => FENCE,
+                Kind::Wheat(k) => WHEAT + k as u16,
+                Kind::Melon(k) => MELON + k as u16,
+                Kind::Garden(k) => GARDEN + k as u16,
+                Kind::Meadow(k) => MEADOW + k as u16,
+                Kind::Ground => FARM_GROUND,
+                Kind::Spruce(k) => PINE + k as u16,
+                Kind::Oak(k) => COMMON_TREE + k as u16,
+                Kind::Birch(k) => COMMON_TREE + 3 + k as u16,
+            };
+            (AT.0 + it.x as f64, AT.1 + it.z as f64, it.rot, it.scale, m)
+        })
+        .collect()
+}
+
 pub fn on_deck(t: &Terrain, x: f64, z: f64) -> bool {
     let b = &t.bridge;
     let (u, v) = b.to_deck(x, z);
@@ -710,12 +750,11 @@ fn add_geo(m: &mut MeshData, g: &Geo, pos: [f32; 3], scale: f32, rot: f32, tint:
 }
 
 // ---------------------------------------------------------------------
-// Real models (Quaternius Stylized Nature MegaKit, CC0) and where they go
+// Models made with the voxel engine's builders (src/models), and where they go
 // ---------------------------------------------------------------------
 
-/// A model the game loads from `assets/models/<name>.gltf`. `parts` names
-/// the material of each mesh part, in order. `height` is the model's own
-/// height in metres; `far` is the placeholder drawn for it in the distance.
+/// A model the game builds (see `model_data`). `parts` names the material of each part, in order. `height` is the
+/// model's own height in metres; `far` is the stand-in drawn for it in the distance.
 pub struct ModelInfo {
     pub name: &'static str,
     pub parts: &'static [&'static str],
@@ -723,17 +762,15 @@ pub struct ModelInfo {
     pub far: Option<PropKind>,
 }
 
-const TREE: &[&str] = &["Bark_NormalTree", "Leaves_NormalTree"];
-const PINE: &[&str] = &["Bark_NormalTree", "Leaves_Pine"];
-const TWISTED: &[&str] = &["Bark_TwistedTree", "Leaves_TwistedTree"];
-const DEAD: &[&str] = &["Bark_DeadTree"];
-const ROCK: &[&str] = &["Rocks"];
-const LEAVES: &[&str] = &["Leaves"];
-const FLOWER: &[&str] = &["Leaves", "Flowers"];
-const GRASS: &[&str] = &["Grass"];
-const PEBBLE: &[&str] = &["PathRocks"];
-/// The bridge city's buildings (parts as written by tools/prepare_village.py).
-pub const VILLAGE: &[&str] = &["MI_WoodTrim", "MI_Plaster", "MI_UnevenBrick", "MI_RoundTiles", "MI_WindowGlass", "MI_RockTrim", "MI_Brick", "MI_MetalOrnaments"];
+const TREE: &[&str] = &["Bark", "Leaves"];
+const SPRUCE: &[&str] = &["Bark", "Needles"];
+const BARK: &[&str] = &["Bark"];
+const STONE: &[&str] = &["Stone"];
+const PLANT: &[&str] = &["Plant"];
+const TIMBER: &[&str] = &["Timber"];
+/// A house: stone, timber, plaster infill and the roof's covering.
+pub const HOUSE: &[&str] = &["Stone", "Timber", "Plaster", "Roof"];
+const TOWER: &[&str] = &["Stone", "Timber", "Roof"];
 
 macro_rules! m {
     ($n:expr, $p:expr, $h:expr, $f:expr) => {
@@ -742,66 +779,88 @@ macro_rules! m {
 }
 
 pub const MODELS: &[ModelInfo] = &[
-    m!("CommonTree_1", TREE, 7.26, Some(PropKind::Broad)),
-    m!("CommonTree_2", TREE, 7.64, Some(PropKind::Broad)),
-    m!("CommonTree_3", TREE, 9.43, Some(PropKind::Broad)),
-    m!("CommonTree_4", TREE, 9.44, Some(PropKind::Broad)),
-    m!("CommonTree_5", TREE, 7.01, Some(PropKind::Broad)),
-    m!("Pine_1", PINE, 7.32, Some(PropKind::Pine)),
-    m!("Pine_2", PINE, 7.38, Some(PropKind::Pine)),
-    m!("Pine_3", PINE, 7.39, Some(PropKind::Pine)),
-    m!("Pine_4", PINE, 10.24, Some(PropKind::Pine)),
-    m!("Pine_5", PINE, 8.72, Some(PropKind::Pine)),
-    m!("TwistedTree_2", TWISTED, 18.95, Some(PropKind::Broad)),
-    m!("TwistedTree_5", TWISTED, 15.66, Some(PropKind::Broad)),
-    m!("DeadTree_1", DEAD, 9.5, Some(PropKind::Dead)),
-    m!("DeadTree_3", DEAD, 13.28, Some(PropKind::Dead)),
-    m!("DeadTree_5", DEAD, 16.44, Some(PropKind::Dead)),
-    m!("Bush_Common", &["Leaves_TwistedTree"], 1.58, Some(PropKind::Bush)),
-    m!("Bush_Common_Flowers", &["Leaves_NormalTree", "Flowers"], 1.58, Some(PropKind::Bush)),
-    m!("Rock_Medium_1", ROCK, 2.26, Some(PropKind::Rock)),
-    m!("Rock_Medium_2", ROCK, 1.9, Some(PropKind::Rock)),
-    m!("Rock_Medium_3", ROCK, 2.32, Some(PropKind::Rock)),
-    m!("Fern_1", LEAVES, 2.69, None),
-    m!("Plant_1_Big", LEAVES, 3.76, None),
-    m!("Plant_7_Big", LEAVES, 0.25, None),
-    m!("Flower_3_Group", FLOWER, 2.05, None),
-    m!("Flower_4_Group", FLOWER, 2.49, None),
-    m!("Flower_3_Single", FLOWER, 2.07, None),
-    m!("Flower_4_Single", FLOWER, 2.42, None),
-    m!("Grass_Common_Short", GRASS, 1.33, None),
-    m!("Grass_Common_Tall", GRASS, 1.87, None),
-    m!("Grass_Wispy_Short", GRASS, 1.07, None),
-    m!("Grass_Wispy_Tall", GRASS, 1.67, None),
-    m!("Clover_1", LEAVES, 1.14, None),
-    m!("Clover_2", LEAVES, 1.26, None),
-    m!("Mushroom_Common", &["Mushrooms"], 0.46, None),
-    m!("Mushroom_Laetiporus", &["Mushrooms"], 0.77, None),
-    m!("Pebble_Round_1", PEBBLE, 0.1, None),
-    m!("Pebble_Round_2", PEBBLE, 0.09, None),
-    m!("Pebble_Round_3", PEBBLE, 0.1, None),
-    m!("Pebble_Square_1", PEBBLE, 0.13, None),
-    m!("Pebble_Square_2", PEBBLE, 0.14, None),
-    // the bridge city (same order as crate::city::BUILDINGS)
-    m!("House_4x6_2", VILLAGE, 9.4, Some(PropKind::House)),
-    m!("House_4x8_3", VILLAGE, 12.18, Some(PropKind::House)),
-    m!("House_6x6_2", VILLAGE, 10.62, Some(PropKind::House)),
-    m!("House_6x8_2", VILLAGE, 10.62, Some(PropKind::House)),
-    m!("House_6x8_3", VILLAGE, 13.62, Some(PropKind::House)),
-    m!("House_6x10_2", VILLAGE, 10.62, Some(PropKind::House)),
-    m!("House_8x8_3", VILLAGE, 14.55, Some(PropKind::House)),
-    m!("House_8x12_2", VILLAGE, 11.55, Some(PropKind::House)),
-    m!("Tower_4x4_6", VILLAGE, 24.79, Some(PropKind::House)),
-    m!("Tower_4x4_9", VILLAGE, 33.79, Some(PropKind::House)),
-    m!("Prop_Wagon", VILLAGE, 1.53, None),
-    m!("Prop_Crate", VILLAGE, 1.06, None),
+    // broadleaf trees: three oaks and two birches (one stem, then three)
+    m!("Oak_1", TREE, 4.55, Some(PropKind::Broad)),
+    m!("Oak_2", TREE, 4.55, Some(PropKind::Broad)),
+    m!("Oak_3", TREE, 4.55, Some(PropKind::Broad)),
+    m!("Birch_1", TREE, 5.38, Some(PropKind::Broad)),
+    m!("Birch_3", TREE, 5.40, Some(PropKind::Broad)),
+    m!("Spruce_1", SPRUCE, 6.75, Some(PropKind::Pine)),
+    m!("Spruce_2", SPRUCE, 7.50, Some(PropKind::Pine)),
+    m!("Spruce_3", SPRUCE, 7.88, Some(PropKind::Pine)),
+    m!("Spruce_4", SPRUCE, 9.75, Some(PropKind::Pine)),
+    m!("Spruce_5", SPRUCE, 8.62, Some(PropKind::Pine)),
+    m!("OldTree_1", TREE, 14.55, Some(PropKind::Broad)),
+    m!("OldTree_2", TREE, 11.45, Some(PropKind::Broad)),
+    m!("DeadTree_1", BARK, 10.35, Some(PropKind::Dead)),
+    m!("DeadTree_2", BARK, 12.15, Some(PropKind::Dead)),
+    m!("DeadTree_3", BARK, 14.72, Some(PropKind::Dead)),
+    m!("Bush", TREE, 1.47, Some(PropKind::Bush)),
+    m!("Bush_Flowers", &["Bark", "Leaves", "Plant"], 1.47, Some(PropKind::Bush)),
+    m!("Boulder_1", STONE, 2.14, Some(PropKind::Rock)),
+    m!("Boulder_2", STONE, 2.22, Some(PropKind::Rock)),
+    m!("Boulder_3", STONE, 2.43, Some(PropKind::Rock)),
+    m!("Fern", PLANT, 2.85, None),
+    m!("Dock", PLANT, 3.50, None),
+    m!("Lily", PLANT, 0.25, None),
+    m!("Flowers_Daisy", PLANT, 0.99, None),
+    m!("Flowers_Poppy", PLANT, 1.01, None),
+    m!("Flower_Buttercup", PLANT, 0.98, None),
+    m!("Flower_Cornflower", PLANT, 0.94, None),
+    m!("Grass_Short", PLANT, 0.76, None),
+    m!("Grass_Tall", PLANT, 1.31, None),
+    m!("Grass_Wispy_Short", PLANT, 0.81, None),
+    m!("Grass_Wispy_Tall", PLANT, 1.18, None),
+    m!("Clover_1", PLANT, 0.53, None),
+    m!("Clover_2", PLANT, 0.48, None),
+    m!("Mushrooms", &["Fungus"], 0.25, None),
+    m!("Bracket_Fungus", &["Bark", "Fungus"], 0.40, None),
+    m!("Pebble_Round_1", STONE, 0.09, None),
+    m!("Pebble_Round_2", STONE, 0.10, None),
+    m!("Pebble_Round_3", STONE, 0.09, None),
+    m!("Pebble_Square_1", STONE, 0.13, None),
+    m!("Pebble_Square_2", STONE, 0.13, None),
+    // the bridge city (same order as crate::city::BUILDINGS): timber and stone, shingle, tile and slate roofs
+    m!("House_4x6_2", HOUSE, 9.88, Some(PropKind::House)),
+    m!("House_4x8_3", HOUSE, 13.95, Some(PropKind::House)),
+    m!("House_6x6_2", HOUSE, 9.88, Some(PropKind::House)),
+    m!("House_6x8_2", HOUSE, 10.98, Some(PropKind::House)),
+    m!("House_6x8_3", HOUSE, 13.95, Some(PropKind::House)),
+    m!("House_6x10_2", HOUSE, 12.08, Some(PropKind::House)),
+    m!("House_8x8_3", HOUSE, 13.95, Some(PropKind::House)),
+    m!("House_8x12_2", HOUSE, 13.18, Some(PropKind::House)),
+    m!("Tower_4x4_6", TOWER, 23.50, Some(PropKind::House)),
+    m!("Tower_4x4_9", TOWER, 33.50, Some(PropKind::House)),
+    m!("Prop_Wagon", TIMBER, 1.15, None),
+    m!("Prop_Crate", TIMBER, 1.04, None),
+    // the Southeast farm (models::farm)
+    m!("Farmhouse", HOUSE, 6.52, Some(PropKind::House)),
+    m!("Barn", HOUSE, 8.16, Some(PropKind::House)),
+    m!("Well", TOWER, 2.87, None),
+    m!("Haystack", &["Straw", "Timber"], 4.20, Some(PropKind::Bush)),
+    m!("Farm_Cart", TIMBER, 1.30, None),
+    m!("Fence", TIMBER, 1.10, None),
+    m!("Wheat_1", PLANT, 1.11, None),
+    m!("Wheat_2", PLANT, 1.19, None),
+    m!("Wheat_3", PLANT, 1.21, None),
+    m!("Wheat_4", PLANT, 1.17, None),
+    m!("Melons_1", &["Plant", "Fruit"], 0.42, None),
+    m!("Melons_2", &["Plant", "Fruit"], 0.44, None),
+    m!("Melons_3", &["Plant", "Fruit"], 0.45, None),
+    m!("Garden_1", &["Plant", "Timber"], 1.70, None),
+    m!("Garden_2", &["Plant", "Timber"], 1.70, None),
+    m!("Meadow_1", PLANT, 0.48, None),
+    m!("Meadow_2", PLANT, 0.49, None),
+    m!("Meadow_3", PLANT, 0.48, None),
+    m!("Meadow_4", PLANT, 0.49, None),
+    m!("Farm_Ground", &["Ground"], 0.04, None),
 ];
 
 /// Indexes into `MODELS`.
 pub mod model {
-    pub const COMMON_TREE: u16 = 0; // 5 variants
-    pub const PINE: u16 = 5; // 5
-    pub const TWISTED: u16 = 10; // 2
+    pub const COMMON_TREE: u16 = 0; // 5: three oaks, two birches
+    pub const PINE: u16 = 5; // 5 spruces
+    pub const TWISTED: u16 = 10; // 2 old trees
     pub const DEAD: u16 = 12; // 3
     pub const BUSH: u16 = 15;
     pub const BUSH_FLOWERS: u16 = 16;
@@ -809,15 +868,137 @@ pub mod model {
     pub const FERN: u16 = 20;
     pub const PLANT_BIG: u16 = 21;
     pub const LILY: u16 = 22;
-    pub const FLOWER: u16 = 23; // 4
-    pub const GRASS: u16 = 27; // 4: common short, common tall, wispy short, wispy tall
+    pub const FLOWER: u16 = 23; // 4: two groups, two singles
+    pub const GRASS: u16 = 27; // 4: short, tall, wispy short, wispy tall
     pub const CLOVER: u16 = 31; // 2
     pub const MUSHROOM: u16 = 33; // 2
     pub const PEBBLE: u16 = 35; // 5
     /// The bridge city's buildings (crate::city::BUILDINGS, in order).
     pub const BUILDING: u16 = 40; // 12
+    /// The Southeast farm's things (see `farm_model`).
+    pub const FARMHOUSE: u16 = 52;
+    pub const BARN: u16 = 53;
+    pub const WELL: u16 = 54;
+    pub const HAYSTACK: u16 = 55;
+    pub const FARM_CART: u16 = 56;
+    pub const FENCE: u16 = 57;
+    pub const WHEAT: u16 = 58; // 4
+    pub const MELON: u16 = 62; // 3
+    pub const GARDEN: u16 = 65; // 2
+    pub const MEADOW: u16 = 67; // 4
+    pub const FARM_GROUND: u16 = 71;
     /// Not a model: a mine entrance, drawn from the placeholder shapes.
     pub const MINE: u16 = u16::MAX;
+}
+
+/// The small plants that are single blades and flowers: drawn only where the grid is 10 cm (not on phones).
+pub fn blades_only_fine(m: u16) -> bool {
+    use model::*;
+    (FLOWER..FLOWER + 4).contains(&m) || (GRASS..GRASS + 4).contains(&m) || (CLOVER..CLOVER + 2).contains(&m) || (MEADOW..MEADOW + 4).contains(&m)
+}
+
+/// The cell a model breaks into (its own metres), from the asset rules: the grid (10 cm, or 20 cm on phones),
+/// trees at 20 cm; buildings at 20 cm (40 cm on phones), as a house at the finest grid is more pieces than a
+/// phone can cut quickly (first pass).
+pub fn cell_for(m: u16, fine: bool) -> f64 {
+    match MODELS.get(m as usize).and_then(|k| k.far) {
+        Some(PropKind::Pine) | Some(PropKind::Broad) | Some(PropKind::Dead) => 0.2,
+        Some(PropKind::House) => {
+            if fine {
+                0.2
+            } else {
+                0.4
+            }
+        }
+        _ => {
+            if fine {
+                0.1
+            } else {
+                0.2
+            }
+        }
+    }
+}
+
+/// Builds a model (see `MODELS`).
+pub fn model_data(m: u16) -> crate::models::ModelData {
+    use crate::models::{build, build::Roof, farm, nature, pal};
+    use model::*;
+    let k = m as u32;
+    match m {
+        0..=2 => nature::oak(11 + k * 7),
+        3 => nature::birch(31, 1),
+        4 => nature::birch(37, 3),
+        5..=9 => nature::spruce(101 + k, [0.9, 1.0, 1.05, 1.3, 1.15][(m - PINE) as usize]),
+        10 => nature::old_tree(201, 15.0),
+        11 => nature::old_tree(207, 12.0),
+        12..=14 => nature::dead_tree(301 + k, [9.0, 12.0, 15.0][(m - DEAD) as usize]),
+        15 => nature::bush(401, false),
+        16 => nature::bush(403, true),
+        17..=19 => nature::rock(501 + k),
+        20 => nature::fern(601),
+        21 => nature::big_plant(611),
+        22 => nature::lily(621),
+        23 => nature::flowers(701, true, pal::DAISY),
+        24 => nature::flowers(703, true, pal::POPPY),
+        25 => nature::flowers(705, false, pal::BUTTERCUP),
+        26 => nature::flowers(707, false, pal::CORNFLOWER),
+        27 => nature::grass(801, false, false),
+        28 => nature::grass(803, true, false),
+        29 => nature::grass(805, false, true),
+        30 => nature::grass(807, true, true),
+        31 | 32 => nature::clover(901 + k),
+        33 => nature::mushrooms(1001, false),
+        34 => nature::mushrooms(1003, true),
+        35..=37 => nature::pebble(1101 + k, false),
+        38 | 39 => nature::pebble(1101 + k, true),
+        40..=47 => {
+            let b = &crate::city::BUILDINGS[(m - BUILDING) as usize];
+            let storeys = if b.name.ends_with("_3") { 3 } else { 2 };
+            let i = m - BUILDING;
+            // shingles and clay tile in turn; slate on the hall (the biggest house)
+            let roof = if i == 7 {
+                Roof::Slate
+            } else if i % 2 == 0 {
+                Roof::Shingle
+            } else {
+                Roof::Tile
+            };
+            let plaster = [pal::PLASTER, pal::PLASTER_B][(i % 3 == 0) as usize];
+            build::house(b.w as f32, b.l as f32, storeys, i % 2 == 0, roof, plaster, 1200 + k)
+        }
+        48 => build::tower(4.0, 6, 1301),
+        49 => build::tower(4.0, 9, 1303),
+        50 => build::cart(true),
+        51 => build::crate_box(),
+        FARMHOUSE => build::house(10.0, 6.0, 1, false, Roof::Thatch, pal::PLASTER, 1401),
+        BARN => build::barn(12.0, 8.0, 1403),
+        WELL => build::well(1405),
+        HAYSTACK => build::haystack(1407),
+        FARM_CART => build::cart(false),
+        FENCE => build::fence(),
+        58..=61 => build::wheat(11.0 + 4.0 * (m - WHEAT) as f32, -13.0),
+        62..=64 => build::melons(200 + k),
+        65 | 66 => build::garden(1500 + k),
+        67..=70 => build::meadow(-20.0 + 6.0 * (m - MEADOW) as f32, 20.0),
+        FARM_GROUND => farm::ground_model(),
+        _ => crate::models::ModelData::default(),
+    }
+}
+
+/// A building's footprint and height (w along its front, l deep), for its stand-in in the distance.
+pub fn building_box(m: u16) -> Option<(f32, f32, f32)> {
+    use model::*;
+    MODELS.get(m as usize)?.far?;
+    if (BUILDING..BUILDING + crate::city::BUILDINGS.len() as u16).contains(&m) {
+        let b = &crate::city::BUILDINGS[(m - BUILDING) as usize];
+        return Some((b.w as f32, b.l as f32, b.height));
+    }
+    match m {
+        FARMHOUSE => Some((10.0, 6.0, MODELS[m as usize].height)),
+        BARN => Some((12.0, 8.0, MODELS[m as usize].height)),
+        _ => None,
+    }
 }
 
 /// Groups of models loaded together, as the player nears where they are
@@ -835,7 +1016,7 @@ pub fn set_models(set: usize) -> Vec<u16> {
     let mut v: Vec<u16> = match set {
         0 => [range(PINE, 5), vec![GRASS]].concat(),
         1 => [vec![BUSH, BUSH_FLOWERS], range(COMMON_TREE, 5), range(GRASS, 4), range(FLOWER, 4)].concat(),
-        2 => [range(COMMON_TREE, 5), range(PINE, 5), vec![BUSH, BUSH_FLOWERS], range(GRASS, 2), range(FLOWER, 4), range(CLOVER, 2)].concat(),
+        2 => [range(COMMON_TREE, 5), range(PINE, 5), vec![BUSH, BUSH_FLOWERS], range(GRASS, 2), range(FLOWER, 4), range(CLOVER, 2), range(FARMHOUSE, FARM_GROUND - FARMHOUSE + 1)].concat(),
         3 => [range(PINE, 5), range(COMMON_TREE, 5), range(TWISTED, 2), vec![BUSH, FERN, PLANT_BIG], range(MUSHROOM, 2), range(GRASS, 2), range(FLOWER, 4)].concat(),
         4 => [range(COMMON_TREE, 5), vec![BUSH, BUSH_FLOWERS], range(FLOWER, 4), range(GRASS, 4), range(CLOVER, 2)].concat(),
         5 => [range(COMMON_TREE, 5), range(TWISTED, 2), range(PINE, 5), vec![BUSH, LILY, FERN], range(GRASS, 4), range(MUSHROOM, 2)].concat(),
@@ -871,54 +1052,6 @@ pub fn wanted_sets(t: &Terrain, x: f64, z: f64, reach: f64) -> [bool; 7] {
     let (u, v) = b.to_deck(x, z);
     out[6] = (u.abs() - b.half_len).max(0.0).hypot((v.abs() - b.half_w).max(0.0)) < reach;
     out
-}
-
-/// The texture a model part is drawn with (rocks have a desert colour;
-/// window glass has none).
-pub fn part_texture(part: &str, tint: Tint) -> Option<&'static str> {
-    Some(match part {
-        "Bark_NormalTree" => "Bark_NormalTree.png",
-        "Bark_DeadTree" => "Bark_DeadTree.png",
-        "Bark_TwistedTree" => "Bark_TwistedTree.png",
-        "Leaves_NormalTree" => "Leaves_NormalTree_C.png",
-        "Leaves_Pine" => "Leaf_Pine_C.png",
-        "Leaves_TwistedTree" => "Leaves_TwistedTree_Green.png",
-        "Leaves" => "Leaves.png",
-        "Flowers" => "Flowers.png",
-        "Grass" => "Grass.png",
-        "Mushrooms" => "Mushrooms.png",
-        "PathRocks" => "PathRocks_Diffuse.png",
-        "MI_WoodTrim" => "T_WoodTrim_BaseColor.png",
-        "MI_Plaster" => "T_Plaster_BaseColor.png",
-        "MI_UnevenBrick" => "T_UnevenBrick_BaseColor.png",
-        "MI_RoundTiles" => "T_RoundTiles_BaseColor.png",
-        "MI_RockTrim" => "T_RockTrim_BaseColor.png",
-        "MI_Brick" => "T_Brick_BaseColor.png",
-        "MI_MetalOrnaments" => "T_MetalOrnaments_BaseColor.png",
-        "MI_WindowGlass" => return None,
-        _ => {
-            if tint == Tint::Desert {
-                "Rocks_Desert_Diffuse.png"
-            } else {
-                "Rocks_Diffuse.png"
-            }
-        }
-    })
-}
-
-/// Every texture a model may need (with any tint).
-pub fn model_textures(m: u16) -> Vec<&'static str> {
-    let mut v = Vec::new();
-    for part in MODELS[m as usize].parts {
-        for tint in [Tint::Normal, Tint::Desert] {
-            if let Some(f) = part_texture(part, tint) {
-                if !v.contains(&f) {
-                    v.push(f);
-                }
-            }
-        }
-    }
-    v
 }
 
 /// Colour variations of the same material, by where a plant grows.
@@ -1141,7 +1274,7 @@ pub fn prop_placements(t: &Terrain, ci: i64, cj: i64) -> Vec<Placement> {
             if q > 0.3 {
                 continue; // nothing anywhere is denser than this
             }
-            if on_deck(t, jx, jz) || near_outpost(t, jx, jz) {
+            if on_deck(t, jx, jz) || near_outpost(t, jx, jz) || near_farm(jx, jz) {
                 continue;
             }
             let s = t.sample(jx, jz);
@@ -1183,6 +1316,16 @@ pub fn prop_placements(t: &Terrain, ci: i64, cj: i64) -> Vec<Placement> {
     for l in crate::city::lots_in(&t.bridge, &t.city, x0, z0, x0 + PROP_CELL, z0 + PROP_CELL) {
         let tint = [Tint::Normal, Tint::Dry, Tint::Dark, Tint::Desert][l.look as usize % 4];
         out.push(Placement { model: model::BUILDING + l.kind, pos: [(l.x - ox) as f32, l.y as f32, (l.z - oz) as f32], rot: l.rot, scale: 1.0, tint });
+    }
+    // the Southeast farm (all of it: the meadow is left out where the grid is coarse, by the game)
+    if near_farm(ox, oz) || near_farm(x0, z0) || near_farm(x0 + PROP_CELL, z0 + PROP_CELL) {
+        let fy = t.height(crate::models::farm::AT.0, crate::models::farm::AT.1);
+        for (x, z, rot, scale, m) in farm_things(true) {
+            if !farm_close_only(m) && x >= x0 && x < x0 + PROP_CELL && z >= z0 && z < z0 + PROP_CELL {
+                let sink = if (model::PINE..model::PINE + 5).contains(&m) || m < model::PINE { 0.05 } else { 0.0 };
+                out.push(Placement { model: m, pos: [(x - ox) as f32, (fy - sink) as f32, (z - oz) as f32], rot, scale, tint: Tint::Normal });
+            }
+        }
     }
     for (mx, mz) in mines {
         if mx >= x0 && mx < x0 + PROP_CELL && mz >= z0 && mz < z0 + PROP_CELL {
@@ -1236,12 +1379,11 @@ fn placeholder_height(k: PropKind) -> f32 {
 pub fn placeholder_mesh(kinds: &PropKinds, placements: &[Placement], far: bool) -> Option<MeshData> {
     let mut m = MeshData::default();
     for p in placements {
-        if far && p.model >= model::BUILDING && p.model != model::MINE {
-            let b = &crate::city::BUILDINGS[(p.model - model::BUILDING) as usize];
-            if MODELS[p.model as usize].far.is_some() {
-                house_box(&mut m, p.pos, p.rot, b.w as f32, b.l as f32, b.height, p.tint);
+        if far && p.model != model::MINE {
+            if let Some((w, l, h)) = building_box(p.model) {
+                house_box(&mut m, p.pos, p.rot, w, l, h, p.tint);
+                continue;
             }
-            continue;
         }
         let (kind, scale) = if p.model == model::MINE {
             (PropKind::Mine, 1.0)
@@ -1280,7 +1422,7 @@ pub fn detail_placements(t: &Terrain, ci: i64, cj: i64) -> Vec<Placement> {
             let (q, pick, size) = (r.next(), r.next(), r.next());
             let rot = r.next() as f32 * std::f32::consts::TAU;
             let (s, h) = lat.at(gx, gz);
-            if s.water.is_some() || s.glow > 0.0 || (s.h < 2.0 && !s.canyon) || s.shore < 20.0 || s.h > 4300.0 * S || on_deck(t, x0 + gx, z0 + gz) || near_outpost(t, x0 + gx, z0 + gz) {
+            if s.water.is_some() || s.glow > 0.0 || (s.h < 2.0 && !s.canyon) || s.shore < 20.0 || s.h > 4300.0 * S || on_deck(t, x0 + gx, z0 + gz) || near_outpost(t, x0 + gx, z0 + gz) || near_farm(x0 + gx, z0 + gz) {
                 continue;
             }
             let v = |base: u16, n: u16| base + ((pick * 997.0) as u16 % n);
@@ -1400,7 +1542,22 @@ pub fn detail_placements(t: &Terrain, ci: i64, cj: i64) -> Vec<Placement> {
             }
         }
     }
+    // the farm's wheat and meadow: single stalks, blades and flowers, drawn only close to the player (from further
+    // off the field's golden ground and the grass stand in for them)
+    if near_farm(ox, oz) || near_farm(x0, z0) || near_farm(x0 + DETAIL_CELL, z0 + DETAIL_CELL) {
+        let fy = t.height(crate::models::farm::AT.0, crate::models::farm::AT.1);
+        for (x, z, rot, scale, m) in farm_things(true) {
+            if farm_close_only(m) && x >= x0 && x < x0 + DETAIL_CELL && z >= z0 && z < z0 + DETAIL_CELL {
+                out.push(Placement { model: m, pos: [(x - ox) as f32, fy as f32, (z - oz) as f32], rot, scale, tint: Tint::Normal });
+            }
+        }
+    }
     out
+}
+
+/// The farm's things drawn only close to the player (with the small plants), not with the trees and buildings.
+pub fn farm_close_only(m: u16) -> bool {
+    (model::WHEAT..model::WHEAT + 4).contains(&m) || (model::MEADOW..model::MEADOW + 4).contains(&m)
 }
 
 /// The finest terrain grid (8 m) over one 32 m cell, for placing small
@@ -1437,17 +1594,23 @@ impl Lattice {
     }
 }
 
+fn mix4(a: [f32; 4], b: [f32; 4], f: f32) -> [f32; 4] {
+    [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f]
+}
+
 /// Side of a grass cell in metres (grass is drawn close to the player only).
 pub const GRASS_CELL: f64 = 32.0;
 
 /// Tufts of grass for one cell, coloured from the ground under them.
 /// Positions are relative to the cell's centre.
 pub fn grass_cell(t: &Terrain, ci: i64, cj: i64) -> Option<MeshData> {
-    grass_cell_except(t, ci, cj, &|_, _| false)
+    grass_cell_except(t, ci, cj, true, &|_, _| false)
 }
 
 /// The same, leaving out the tufts where `gone(x, z)` (world metres) says the ground has been dug away.
-pub fn grass_cell_except(t: &Terrain, ci: i64, cj: i64, gone: &dyn Fn(f64, f64) -> bool) -> Option<MeshData> {
+/// Where the grid is 10 cm (`fine`) each tuft is 3 to 5 single blades, two crossed tapering strips each (the
+/// asset rules' meadow grass); elsewhere a tuft is four single triangles.
+pub fn grass_cell_except(t: &Terrain, ci: i64, cj: i64, fine: bool, gone: &dyn Fn(f64, f64) -> bool) -> Option<MeshData> {
     let (x0, z0) = (ci as f64 * GRASS_CELL, cj as f64 * GRASS_CELL);
     let (ox, oz) = (x0 + GRASS_CELL / 2.0, z0 + GRASS_CELL / 2.0);
     if ox.hypot(oz) > LAND_R {
@@ -1476,7 +1639,7 @@ pub fn grass_cell_except(t: &Terrain, ci: i64, cj: i64, gone: &dyn Fn(f64, f64) 
             let q = r.next();
             let tall = r.next() as f32;
             let rot = r.next() as f32 * std::f32::consts::TAU;
-            if gone(x0 + gx, z0 + gz) {
+            if gone(x0 + gx, z0 + gz) || farm_covered(x0 + gx, z0 + gz) {
                 continue;
             }
             let (fi, fj) = (gx / cell, gz / cell);
@@ -1507,6 +1670,34 @@ pub fn grass_cell_except(t: &Terrain, ci: i64, cj: i64, gone: &dyn Fn(f64, f64) 
             let root = lin3(scale3(ground, 0.92));
             let tip = lin3(mix3(scale3(ground, 1.18), [0.62, 0.82, 0.32], 0.2));
             let height = 0.22 + tall * 0.38;
+            if fine {
+                let n = 3 + ((tall * 7.0) as usize % 3);
+                for b in 0..n {
+                    let a = rot + b as f32 / n as f32 * std::f32::consts::TAU + tall * 2.0;
+                    let (ca, sa) = (a.cos(), a.sin());
+                    let h = height * (0.6 + 0.45 * ((b as f32 * 0.37 + tall * 5.0).fract()));
+                    let lean = h * (0.18 + 0.3 * ((b as f32 * 0.61 + tall * 3.0).fract()));
+                    let (bx, bz) = (base[0] + ca * 0.02, base[2] + sa * 0.02);
+                    let tip_p = [bx + ca * lean, base[1] + h, bz + sa * lean];
+                    let mid = [bx + ca * lean * 0.4, base[1] + h * 0.55, bz + sa * lean * 0.4];
+                    let w = 0.013;
+                    for (ax, az) in [(w, 0.0f32), (0.0, w)] {
+                        let k = m.positions.len() as u32;
+                        for (p, c) in [
+                            ([bx - ax, base[1], bz - az], root),
+                            ([bx + ax, base[1], bz + az], root),
+                            ([mid[0] + ax * 0.6, mid[1], mid[2] + az * 0.6], mix4(root, tip, 0.55)),
+                            (tip_p, tip),
+                        ] {
+                            m.positions.push(p);
+                            m.normals.push([0.0, 1.0, 0.0]);
+                            m.colors.push(c);
+                        }
+                        m.indices.extend_from_slice(&[k, k + 1, k + 2, k, k + 2, k + 3]);
+                    }
+                }
+                continue;
+            }
             for b in 0..4 {
                 let a = rot + b as f32 * 1.571 + tall;
                 let (ca, sa) = (a.cos(), a.sin());
@@ -1637,16 +1828,61 @@ mod tests {
 
     #[test]
     fn model_table_matches_indexes() {
-        assert_eq!(MODELS[model::PINE as usize].name, "Pine_1");
-        assert_eq!(MODELS[model::TWISTED as usize].name, "TwistedTree_2");
-        assert_eq!(MODELS[model::ROCK as usize].name, "Rock_Medium_1");
-        assert_eq!(MODELS[model::GRASS as usize].name, "Grass_Common_Short");
+        assert_eq!(MODELS[model::PINE as usize].name, "Spruce_1");
+        assert_eq!(MODELS[model::TWISTED as usize].name, "OldTree_1");
+        assert_eq!(MODELS[model::ROCK as usize].name, "Boulder_1");
+        assert_eq!(MODELS[model::GRASS as usize].name, "Grass_Short");
         assert_eq!(MODELS[model::PEBBLE as usize + 4].name, "Pebble_Square_2");
         assert_eq!(MODELS[model::PEBBLE as usize + 5].name, "House_4x6_2");
-        assert_eq!(MODELS.len(), model::BUILDING as usize + crate::city::BUILDINGS.len());
+        assert_eq!(MODELS[model::FARMHOUSE as usize].name, "Farmhouse");
+        assert_eq!(MODELS[model::FENCE as usize].name, "Fence");
+        assert_eq!(MODELS[model::MEADOW as usize].name, "Meadow_1");
+        assert_eq!(MODELS[model::FARM_GROUND as usize].name, "Farm_Ground");
+        assert_eq!(MODELS.len(), model::FARM_GROUND as usize + 1);
+        assert_eq!(model::FARMHOUSE as usize, model::BUILDING as usize + crate::city::BUILDINGS.len());
         for (k, b) in crate::city::BUILDINGS.iter().enumerate() {
             assert_eq!(MODELS[model::BUILDING as usize + k].name, b.name);
         }
+    }
+
+    #[test]
+    fn the_farm_stands_on_level_ground() {
+        let t = Terrain::new();
+        let (fx, fz) = crate::models::farm::AT;
+        // levelled under everything it puts down
+        for (x, z, _, _, m) in farm_things(true) {
+            if (x - fx).abs() < 40.0 && (z - fz).abs() < 40.0 {
+                assert!((t.height(x, z) - t.farm_y).abs() < 0.01, "{} not on level ground", MODELS[m as usize].name);
+            }
+        }
+        // what it puts down lands in the prop cells round it, and nothing wild grows on the farm
+        let (ci, cj) = ((fx / PROP_CELL).floor() as i64, (fz / PROP_CELL).floor() as i64);
+        let mut n = 0;
+        for i in ci - 2..=ci + 2 {
+            for j in cj - 2..=cj + 2 {
+                for p in prop_placements(&t, i, j) {
+                    if p.model >= model::FARMHOUSE {
+                        n += 1;
+                    }
+                }
+            }
+        }
+        let things = farm_things(true).iter().filter(|q| q.4 >= model::FARMHOUSE && !farm_close_only(q.4)).count();
+        assert_eq!(n, things);
+        let (di, dj) = ((fx / DETAIL_CELL).floor() as i64, (fz / DETAIL_CELL).floor() as i64);
+        let mut close = 0;
+        for i in di - 4..=di + 4 {
+            for j in dj - 4..=dj + 4 {
+                close += detail_placements(&t, i, j).iter().filter(|p| farm_close_only(p.model)).count();
+            }
+        }
+        assert_eq!(close, farm_things(true).iter().filter(|q| farm_close_only(q.4)).count());
+        assert!(farm_covered(fx + 15.0, fz - 5.0), "the wheat field");
+        assert!(!farm_covered(fx + 20.0, fz + 25.0), "open meadow");
+        // the meadow is only on the fine grid
+        assert!(farm_things(true).len() > farm_things(false).len());
+        // nothing on the farm is taller than its barn but the trees
+        assert!(MODELS[model::BARN as usize].height < 9.0);
     }
 
     #[test]
@@ -1677,9 +1913,9 @@ mod tests {
         let (bx, bz) = t.bridge.from_deck(0.0, 0.0);
         assert!(wanted_sets(&t, bx, bz, 1_000.0)[6]);
         assert!(!wanted_sets(&t, 0.0, 0.0, 6_000.0)[6]);
-        // every model's textures are in the game's list
+        // every model is in some set
         for m in 0..MODELS.len() as u16 {
-            assert!(!model_textures(m).is_empty() || MODELS[m as usize].name.starts_with("House"), "{}", MODELS[m as usize].name);
+            assert!((0..7).any(|k| set_models(k).contains(&m)), "{} is in no set", MODELS[m as usize].name);
         }
     }
 

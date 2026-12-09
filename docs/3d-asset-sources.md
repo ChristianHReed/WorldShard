@@ -12,8 +12,7 @@ Research dates: Nov 17, 2026 (wildlife and sound Nov 21). Always re-check the li
 ## In the game now (v0.6)
 | What | Where from | License |
 |---|---|---|
-| Trees, bushes, rocks, flowers, ferns, grass, clover, mushrooms, pebbles | Quaternius Stylized Nature MegaKit | CC0 |
-| The Bridge City's houses, towers, wagons and crates | Quaternius Medieval Village MegaKit | CC0 |
+| Trees, bushes, rocks, flowers, ferns, grass, clover, mushrooms, pebbles; the Bridge City's houses, towers, wagons and crates; the Southeast farm | Made in code with the designer's voxel engine builders, following its asset rules (`src/models/`; replaced the Quaternius MegaKits, PR #25) | the designer's own |
 | Breaking, digging and the flying pieces | The designer's voxel engine (voxel-engine 0.1.0), ported to Rust | MIT |
 | Water, waves and lava that flow (live, PR #18) | The same engine's farm-demo water, ported to Rust, with waves added | MIT |
 
@@ -28,8 +27,8 @@ BotW is *stylized realism*: realistic shapes and scale, painted textures, soft l
 ### Shortlist (all CC0)
 | Pack | What's in it | Why it fits | Link |
 |---|---|---|---|
-| **Quaternius Stylized Nature MegaKit** (first pick; now in the game) | 116 textured models: 40 trees, 35 plants and flowers, 27 rocks, grass, bushes. glTF, FBX, OBJ. Free "Standard" download (99 MB); paid tiers add more | Soft, painterly, "Ghibli-inspired"; the closest free match to BotW's trees and meadows | quaternius.itch.io/stylized-nature-megakit (also on OpenGameArt) |
-| **Quaternius Medieval Village MegaKit** (now in the game: the Bridge City) | Modular walls, floors, roofs, doors, windows, towers and props, textured. glTF, FBX, OBJ | Same maker and painted style as the nature kit; the houses, towers, wagons and crates of the city on the bridge are built from its pieces | quaternius.itch.io/medieval-village-megakit (also on OpenGameArt) |
+| **Quaternius Stylized Nature MegaKit** (was in the game until PR #25) | 116 textured models: 40 trees, 35 plants and flowers, 27 rocks, grass, bushes. glTF, FBX, OBJ. Free "Standard" download (99 MB); paid tiers add more | Soft, painterly, "Ghibli-inspired"; the closest free match to BotW's trees and meadows | quaternius.itch.io/stylized-nature-megakit (also on OpenGameArt) |
+| **Quaternius Medieval Village MegaKit** (was the Bridge City until PR #25) | Modular walls, floors, roofs, doors, windows, towers and props, textured. glTF, FBX, OBJ | Same maker and painted style as the nature kit; the houses, towers, wagons and crates of the city on the bridge are built from its pieces | quaternius.itch.io/medieval-village-megakit (also on OpenGameArt) |
 | **KayKit Forest Nature Pack** | Free tier: 100+ trees, rocks, bushes, grass. glTF | Second source for forest variety (South dark forest, Northwest swamp woods) | kaylousberg.itch.io/kaykit-forest |
 | **Cethiel tileable grass textures (sets 1 & 2)** | Hand-painted tileable grass, 512 px | Painted ground close to the camera | opengameart.org/content/tileable-grass-textures-set-1 |
 | **rubberduck 2K hand-painted textures** | Ground, rock, stone; includes normal, height and roughness maps | Rock faces and cliffs (North, Everest) | opengameart.org (uploader: rubberduck) |
@@ -38,7 +37,7 @@ BotW is *stylized realism*: realistic shapes and scale, painted textures, soft l
 ### Shading
 - **Done in the Rust game:**
   - Blue distance haze that thins with height, a sky gradient, a little extra colour saturation, smooth top-lit tree canopies, and grass tufts near the player.
-  - The MegaKit trees, rocks and plants in place of the placeholders.
+  - Trees, rocks and plants in place of the placeholders (the MegaKit's first, now the voxel-engine models).
 - **Shadows (live since the terrain update):**
   - Soft sun shadows near the player.
   - The big peaks' shadows across the land.

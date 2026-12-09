@@ -38,10 +38,45 @@ impl Frame<'_> {
             if yb <= ya {
                 continue;
             }
-            self.face([at(u0, ya, v1), at(u1, ya, v1), at(u1, yb, v1), at(u0, yb, v1)], col);
-            self.face([at(u1, ya, v0), at(u0, ya, v0), at(u0, yb, v0), at(u1, yb, v0)], k(col, 0.9));
-            self.face([at(u1, ya, v1), at(u1, ya, v0), at(u1, yb, v0), at(u1, yb, v1)], k(col, 0.84));
-            self.face([at(u0, ya, v0), at(u0, ya, v1), at(u0, yb, v1), at(u0, yb, v0)], k(col, 0.88));
+            self.coursed([at(u0, ya, v1), at(u1, ya, v1)], ya, yb, col);
+            self.coursed([at(u1, ya, v0), at(u0, ya, v0)], ya, yb, k(col, 0.9));
+            self.coursed([at(u1, ya, v1), at(u1, ya, v0)], ya, yb, k(col, 0.84));
+            self.coursed([at(u0, ya, v0), at(u0, ya, v1)], ya, yb, k(col, 0.88));
+        }
+    }
+
+    /// A wall face from the bottom edge `e` (left to right, seen from outside) up from ya to yb, laid in courses
+    /// of dressed stone (the asset rules' way: rows 0.6 m tall, blocks 0.9–1.5 m long in running bond, each a
+    /// shade of its own).
+    fn coursed(&mut self, e: [[f64; 3]; 2], ya: f64, yb: f64, col: [f32; 3]) {
+        let [a, b] = e;
+        let len = (b[0] - a[0]).hypot(b[2] - a[2]);
+        if len < 1e-6 {
+            return;
+        }
+        let p = |s: f64, y: f64| [a[0] + (b[0] - a[0]) * s / len, y, a[2] + (b[2] - a[2]) * s / len];
+        let mut y = ya;
+        let mut row = 0u32;
+        while y < yb - 1e-3 {
+            let y1 = (y + 0.6).min(yb);
+            let mut s = if row % 2 == 0 { 0.0 } else { -0.55 };
+            let mut k = 0u32;
+            while s < len {
+                // a hash of the block's place, for its length and shade
+                let hsh = ((a[0] * 0.37 + a[2] * 0.73 + s * 3.1 + y * 7.7).sin() * 43_758.547).fract().abs();
+                let l = 0.9 + 0.6 * hsh;
+                let (s0, s1) = (s.max(0.0), (s + l).min(len));
+                if s1 > s0 + 0.02 {
+                    let f = 0.86 + 0.22 * ((hsh * 17.0 + k as f64 * 0.31).fract()) as f32;
+                    let c = [col[0] * f, col[1] * f * (0.99 + 0.02 * hsh as f32), col[2] * f];
+                    let [qa, qb, qc, qd] = [p(s0, y), p(s1, y), p(s1, y1), p(s0, y1)].map(|q| self.p(q[0], q[1], q[2]));
+                    self.m.face(qa, qb, qc, qd, lin3(c));
+                }
+                s += l;
+                k += 1;
+            }
+            y = y1;
+            row += 1;
         }
     }
 }
@@ -189,7 +224,8 @@ mod tests {
         let t = Terrain::new();
         let ruin = outpost_mesh(&t.outpost);
         let tris = ruin.triangle_count();
-        assert!(tris > 300 && tris < 20_000, "{tris}");
+        assert!(tris > 300 && tris < 60_000, "{tris}");
+        println!("the ruin: {tris} triangles");
         assert!(ruin.positions.iter().all(|p| (p[0] as f64).hypot(p[2] as f64) < 120.0));
         let tr = t.terraces.as_ref().expect("terrace lakes placed");
         let falls = falls_mesh(&tr.falls, tr.start);

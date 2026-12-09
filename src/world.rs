@@ -53,6 +53,8 @@ pub struct Terrain {
     /// The bridge across the Great Canyon (its deck keeps its real width) and the city on it.
     pub bridge: BridgeSite,
     pub city: Vec<Lot>,
+    /// The Southeast farm's levelled ground height (see `crate::models::farm`).
+    pub farm_y: f64,
     /// Landmarks.
     pub outpost: Outpost,
     pub terraces: Option<Terraces>,
@@ -95,7 +97,8 @@ impl Terrain {
         });
         let oases = full.oases.iter().map(|o| Oasis { x: o.x * S, z: o.z * S, r: o.r * S, floor: o.floor * S }).collect();
         let needles = full.needles.iter().map(|n| Needle { x: n.x * S, z: n.z * S, r: n.r * S, top: n.top * S }).collect();
-        Terrain { everest: p(full.everest), helens: p(full.helens), bridge, city, outpost, terraces, oases, needles, full }
+        let farm_y = full.height(crate::models::farm::AT.0 / S, crate::models::farm::AT.1 / S) * S;
+        Terrain { everest: p(full.everest), helens: p(full.helens), bridge, city, farm_y, outpost, terraces, oases, needles, full }
     }
 
     /// The generator's full-size world (for tools that check it).
@@ -105,13 +108,24 @@ impl Terrain {
 
     /// Ground height (metres; negative is the sea floor).
     pub fn height(&self, wx: f64, wz: f64) -> f64 {
-        self.full.height(wx / S, wz / S) * S
+        self.levelled(wx, wz, self.full.height(wx / S, wz / S) * S)
+    }
+
+    /// The farm's ground is levelled to one height, easing back into the land round it.
+    fn levelled(&self, wx: f64, wz: f64, h: f64) -> f64 {
+        let (fx, fz) = crate::models::farm::AT;
+        let (dx, dz) = (wx - fx, wz - fz);
+        if dx.abs() > crate::models::farm::FADE || dz.abs() > crate::models::farm::FADE {
+            return h;
+        }
+        let w = crate::models::farm::level_weight(dx, dz);
+        h + (self.farm_y - h) * w
     }
 
     /// Everything about a spot: heights, water levels and the distance to the shore in this world's metres.
     pub fn sample(&self, wx: f64, wz: f64) -> Sample {
         let mut s = self.full.sample(wx / S, wz / S);
-        s.h *= S;
+        s.h = self.levelled(wx, wz, s.h * S);
         s.water = s.water.map(|w| w * S);
         s.shore *= S;
         s

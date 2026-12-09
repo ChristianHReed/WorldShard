@@ -114,6 +114,7 @@ Mid forest with fields. Contains the lower-right inlet sea.
 - **Terrain:** soft rolling hills, with a broad open valley across the middle of the region.
 - **Ground and air:** fields edged with hedgerows lie mostly in the valley, and woods thicken toward the coast; flowers; light haze.
 - **Shore:** sandy beaches.
+- **The farm (added 2026-12-09, first pass layout):** a small medieval farm in grid square P14, 200 m north of the Southeast travel point, on levelled ground: a thatched farmhouse and barn round a yard with a well and a cart, three haystacks, a fenced wheat field and melon patch, a kitchen garden, a track south to the fields, meadow round it all, and woods of spruce, birch and oak behind it to the north and west.
 
 ### South
 Dark forest.
