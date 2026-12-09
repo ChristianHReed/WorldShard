@@ -187,16 +187,22 @@ try {
   // travel to a place, and the settings sliders
   try {
     await page.waitForFunction(() => !!window.wsPlaces && !!window.wsMapInfo, { timeout: 300000, polling: 500 });
+    await page.evaluate(() => { window.wsMapWant = "waiting"; });
     await page.click("#map-btn");
+    const t11 = Date.now();
     await new Promise((r) => setTimeout(r, 1500));
+    // (the island as it first opens, once its tiles are drawn)
+    await page.waitForFunction(() => !(window.wsMapWant || "").length, { timeout: 180000, polling: 500 })
+      .catch(() => note(`11-map: tiles still coming after ${Math.round((Date.now() - t11) / 1000)} s`));
     await page.screenshot({ path: `${out}/11-map.png` });
-    note(`screenshot 11-map.png (${await page.evaluate(() => window.wsMapView)})`);
+    note(`screenshot 11-map.png (${await page.evaluate(() => window.wsMapView)}, ${Math.round((Date.now() - t11) / 1000)} s)`);
     // zoomed: the whole world out to the Cloudwall, then close on the Bridge City (2.5 km across), each once its
     // tiles are drawn (the view's fifth number counts the tiles the page has)
     const mapShot = async (name, x, z, across) => {
-      await page.evaluate((a) => window.wsMapGoto(a.x, a.z, a.across), { x, z, across });
+      // (the list left over from the last view may already be empty: mark it, so the wait below only ends once the
+      // page has redrawn at the new view and has every tile it asks for)
+      await page.evaluate((a) => { window.wsMapWant = "waiting"; window.wsMapGoto(a.x, a.z, a.across); }, { x, z, across });
       const t0 = Date.now();
-      // (once the page has asked for the new view's tiles, wait until none are missing)
       await new Promise((r) => setTimeout(r, 1500));
       await page.waitForFunction(() => !(window.wsMapWant || "").length, { timeout: 240000, polling: 500 })
         .catch(() => note(`${name}: tiles still coming after ${Math.round((Date.now() - t0) / 1000)} s`));
