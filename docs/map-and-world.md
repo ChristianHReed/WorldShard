@@ -1,4 +1,4 @@
-# WorldShard — Map & World Design (v1.3)
+# WorldShard — Map & World Design (v1.4)
 
 ## Origin
 Thor's hammer fell and broke the Earth apart, sending its broken pieces into space, where they collided together to make new worlds. This world is one of those.
@@ -36,6 +36,13 @@ Thor's hammer fell and broke the Earth apart, sending its broken pieces into spa
   - **Snowy core (v1.1):** about a fifth smaller than at first, so the regions have more room. The peaks keep their heights.
 - **Mount St. Helens:** a volcano, set apart from snowy Everest. Grey ash and black lava cover broken, hummocky ground around it, spread farther downwind to the north-east. Only a little dirty snow lies near its top.
 - **Travel time:** 3–5 game days to cross one region on foot, and two weeks to sail from shore to the clouds.
+
+## The grid (v1.4, first pass)
+A grid over the island, for finding your way and for saying where things go (decided 2026-12-08).
+- **Squares:** 100 km, lettered **A to V** from west to east and numbered **1 to 22** from north to south, so the grid runs 1,100 km either side of the centre and holds the whole island. The centre of the island is the north-west corner of L12.
+- **Small squares:** each 100 km square is split into 10 × 10 squares of 10 km, numbered 0–9 west to east, then north to south. **C4-37** is square C4, then 3 east and 7 south inside it.
+- The open Rim Sea beyond the grid has no squares.
+- In the game, the compass shows the square you are in, and the map shows the grid with its letters and numbers (the small squares when zoomed in).
 
 ## Region borders
 Every region is separated from its neighbours by a river, a mountain range or the canyon. Rivers run along the low borders and ranges along the high ones.

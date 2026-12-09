@@ -54,6 +54,13 @@ The designer asked to scale the whole world down by half. Answers:
 - **Saves:** same place, breakage reset: an older save opens at the matching spot; its edits are dropped.
 - **When:** on top of #19, as one more stacked pull request (#21).
 
+## Decisions (2026-12-08): the map and the assets
+- **Map:** pinch to zoom, all the way out to see the Cloudwall; a 2-D top-down picture that shows everything, to make finding your way simpler.
+- **Grid:** 100 km squares (A1, B2…) with 10 km squares inside (C4-37), for finding your way and for placing future updates; the compass shows your square.
+- **Assets:** every in-game asset (trees, bushes, rocks, plants, grass, flowers, the Bridge City's buildings, the ruined fort) is to be rebuilt with the voxel engine following its asset rules (`voxel-asset-rules.md`). Kinds the rules don't cover (bushes, rocks, ferns, mushrooms, dead trees, swamp and desert plants) in the same style, first pass. Buildings in medieval timber framing, stone courses and tile roofs.
+- **A small medieval farm in the Southeast:** farmhouse and barn, a fenced wheat field, meadow, garden and melons, haystacks, a cart, a well and a track.
+- **Order:** the map first, then the assets.
+
 ## Phases
 | # | Phase | Playable at the end |
 |---|---|---|
