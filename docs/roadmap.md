@@ -66,6 +66,7 @@ The designer asked to scale the whole world down by half. Answers:
 - **The farm:** in the Southeast fields (grid square P14), 200 m north of the Southeast travel point, on ground levelled for it.
 - **Delivery:** all at once, in one pull request (#25).
 - **Roofs:** thatch on the farm; wood shingles and clay tile in turn in the Bridge City; stone slate on the towers and the biggest house (the hall).
+- **Cost (first pass):** the farm's wheat and meadow are single stalks and blades, so they are drawn only as close as the small plants (44 m, 30 m on phones); further off, the field's golden ground and the grass stand in. The woods by the farm are a tree every 4.5 m or so.
 - **How it was built:** `src/models/` ports the voxel engine's farm builders to Rust; spruce, oak, birch, wheat, meadow, melons and the fence are the rules' own, the rest in the same style (first pass). Every model is made in code when a region first needs it; the Quaternius models and textures are gone.
 
 ## Phases

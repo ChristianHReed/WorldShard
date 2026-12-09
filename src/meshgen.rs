@@ -1321,7 +1321,7 @@ pub fn prop_placements(t: &Terrain, ci: i64, cj: i64) -> Vec<Placement> {
     if near_farm(ox, oz) || near_farm(x0, z0) || near_farm(x0 + PROP_CELL, z0 + PROP_CELL) {
         let fy = t.height(crate::models::farm::AT.0, crate::models::farm::AT.1);
         for (x, z, rot, scale, m) in farm_things(true) {
-            if x >= x0 && x < x0 + PROP_CELL && z >= z0 && z < z0 + PROP_CELL {
+            if !farm_close_only(m) && x >= x0 && x < x0 + PROP_CELL && z >= z0 && z < z0 + PROP_CELL {
                 let sink = if (model::PINE..model::PINE + 5).contains(&m) || m < model::PINE { 0.05 } else { 0.0 };
                 out.push(Placement { model: m, pos: [(x - ox) as f32, (fy - sink) as f32, (z - oz) as f32], rot, scale, tint: Tint::Normal });
             }
@@ -1542,7 +1542,22 @@ pub fn detail_placements(t: &Terrain, ci: i64, cj: i64) -> Vec<Placement> {
             }
         }
     }
+    // the farm's wheat and meadow: single stalks, blades and flowers, drawn only close to the player (from further
+    // off the field's golden ground and the grass stand in for them)
+    if near_farm(ox, oz) || near_farm(x0, z0) || near_farm(x0 + DETAIL_CELL, z0 + DETAIL_CELL) {
+        let fy = t.height(crate::models::farm::AT.0, crate::models::farm::AT.1);
+        for (x, z, rot, scale, m) in farm_things(true) {
+            if farm_close_only(m) && x >= x0 && x < x0 + DETAIL_CELL && z >= z0 && z < z0 + DETAIL_CELL {
+                out.push(Placement { model: m, pos: [(x - ox) as f32, fy as f32, (z - oz) as f32], rot, scale, tint: Tint::Normal });
+            }
+        }
+    }
     out
+}
+
+/// The farm's things drawn only close to the player (with the small plants), not with the trees and buildings.
+pub fn farm_close_only(m: u16) -> bool {
+    (model::WHEAT..model::WHEAT + 4).contains(&m) || (model::MEADOW..model::MEADOW + 4).contains(&m)
 }
 
 /// The finest terrain grid (8 m) over one 32 m cell, for placing small
@@ -1852,8 +1867,16 @@ mod tests {
                 }
             }
         }
-        let things = farm_things(true).iter().filter(|q| q.4 >= model::FARMHOUSE).count();
+        let things = farm_things(true).iter().filter(|q| q.4 >= model::FARMHOUSE && !farm_close_only(q.4)).count();
         assert_eq!(n, things);
+        let (di, dj) = ((fx / DETAIL_CELL).floor() as i64, (fz / DETAIL_CELL).floor() as i64);
+        let mut close = 0;
+        for i in di - 4..=di + 4 {
+            for j in dj - 4..=dj + 4 {
+                close += detail_placements(&t, i, j).iter().filter(|p| farm_close_only(p.model)).count();
+            }
+        }
+        assert_eq!(close, farm_things(true).iter().filter(|q| farm_close_only(q.4)).count());
         assert!(farm_covered(fx + 15.0, fz - 5.0), "the wheat field");
         assert!(!farm_covered(fx + 20.0, fz + 25.0), "open meadow");
         // the meadow is only on the fine grid

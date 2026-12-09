@@ -104,19 +104,19 @@ pub fn birch(seed: u32, stems: usize) -> ModelData {
             let ra = 0.1 - 0.06 * i as f32 / n as f32;
             let rb = 0.1 - 0.06 * (i + 1) as f32 / n as f32;
             let c = if r.next() < 0.25 { BIRCH_GREY } else { BIRCH };
-            bark.tube(p, q, ra, rb, 6, c);
+            bark.tube_open(p, q, ra, rb, 5, c);
             if i > 0 && r.next() < 0.45 {
                 // a thin dark mark round the stem
                 let t0 = 0.2 + r.next() * 0.5;
                 let m0 = add3(p, scale3(dir, seg * t0));
-                bark.tube(m0, add3(m0, scale3(dir, 0.09)), ra + 0.012, ra + 0.012, 6, BIRCH_MARK);
+                bark.tube_open(m0, add3(m0, scale3(dir, 0.09)), ra + 0.012, ra + 0.012, 5, BIRCH_MARK);
             }
             if i as f32 >= n as f32 * 0.45 && r.next() < 0.55 {
                 let b = r.next() * std::f32::consts::TAU;
                 let bd = norm([dir[0] * 0.4 + b.cos(), 0.45 + r.next() * 0.4, dir[2] * 0.4 + b.sin()]);
                 let bl = 0.4 + r.next() * 0.5;
                 let e = add3(q, scale3(bd, bl));
-                bark.tube(q, e, 0.04, 0.03, 5, BIRCH_GREY);
+                bark.tube_open(q, e, 0.04, 0.03, 4, BIRCH_GREY);
                 let s = 0.3 + r.next() * 0.18;
                 cluster(&mut leaf, &mut r, e, s);
             }

@@ -221,6 +221,21 @@ impl Tris {
             self.tri(b, ring(b, rb, t0), ring(b, rb, t1), c);
         }
     }
+    /// A tapered tube with open ends (for stems made of several pieces, where the ends are hidden).
+    pub fn tube_open(&mut self, a: V3, b: V3, ra: f32, rb: f32, seg: usize, c: Rgb) {
+        let d = sub(b, a);
+        let l = len(d).max(1e-6);
+        let w = scale3(d, 1.0 / l);
+        let h = if w[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] };
+        let e1 = norm(cross(w, h));
+        let e2 = cross(w, e1);
+        let ring = |o: V3, r: f32, t: f32| -> V3 { [0, 1, 2].map(|k| o[k] + (t.cos() * e1[k] + t.sin() * e2[k]) * r) };
+        for j in 0..seg {
+            let t0 = j as f32 / seg as f32 * std::f32::consts::TAU;
+            let t1 = (j + 1) as f32 / seg as f32 * std::f32::consts::TAU;
+            self.quad(ring(a, ra, t0), ring(a, ra, t1), ring(b, rb, t1), ring(b, rb, t0), c);
+        }
+    }
     /// A thin prism of three sides from a to b (radius ra at a, rb at b), turned by `spin`; a cap at b if asked.
     #[allow(clippy::too_many_arguments)]
     pub fn prism(&mut self, a: V3, b: V3, ra: f32, rb: f32, spin: f32, c: Rgb, cap: bool) {
@@ -492,5 +507,30 @@ mod export {
         }
         save("_farm", &v);
         println!("farm_y {:.2}", crate::world::Terrain::new().farm_y);
+    }
+}
+
+#[cfg(test)]
+mod farm_cost {
+    #[test]
+    #[ignore]
+    fn farm_triangles() {
+        use crate::meshgen::{farm_things, model_data, MODELS};
+        for fine in [true, false] {
+            let mut by: std::collections::BTreeMap<&str, (usize, usize)> = Default::default();
+            let mut cache = std::collections::HashMap::new();
+            for (_, _, _, _, m) in farm_things(fine) {
+                if !fine && crate::meshgen::blades_only_fine(m) {
+                    continue;
+                }
+                let n = *cache.entry(m).or_insert_with(|| model_data(m).triangle_count());
+                let k = MODELS[m as usize].name.split('_').next().unwrap();
+                let e = by.entry(k).or_default();
+                e.0 += 1;
+                e.1 += n;
+            }
+            let total: usize = by.values().map(|v| v.1).sum();
+            println!("fine {fine}: {total} triangles: {by:?}");
+        }
     }
 }

@@ -1522,6 +1522,8 @@ fn plant_material(
 
 #[derive(Resource, Default)]
 struct Plants {
+    /// frames streamed (with how many near cells are in, published as `wsPlants` for the smoke test)
+    frames: u64,
     placements: HashMap<(i64, i64), Vec<Placement>>,
     near: HashMap<(i64, i64), Entity>,
     far: HashMap<(i64, i64), Option<Entity>>,
@@ -1689,6 +1691,10 @@ fn stream_plants(
     for c in keep {
         pt.placements.remove(&c);
     }
+
+    pt.frames += 1;
+    let done = near_want.iter().filter(|c| pt.near.contains_key(*c)).count();
+    page_set_text("wsPlants", &format!("{done}/{} {}", near_want.len(), pt.frames));
 
     // small plants right around the player
     let mut budget = if first { usize::MAX } else { 3 };

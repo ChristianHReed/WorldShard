@@ -285,9 +285,22 @@ try {
         return Math.abs(p[0] - x) < 60 && Math.abs(p[1] - z) < 60;
       }, { timeout: 180000, polling: 500 }, v.x, v.z);
       await new Promise((r) => setTimeout(r, 14000));
+      let plants = "";
+      if (name.includes("farm")) {
+        // the farm is a lot of new models at once: wait till every near cell is in and a few frames have been drawn
+        // since (wsPlants: "near cells in/wanted, frames")
+        const t0 = Date.now();
+        const f0 = await page.evaluate(() => Number((window.wsPlants || "0/0 0").split(" ")[1]));
+        await page.waitForFunction((f0) => {
+          const [cells, f] = (window.wsPlants || "0/1 0").split(" ");
+          const [a, b] = cells.split("/").map(Number);
+          return a === b && Number(f) >= f0 + 3;
+        }, { timeout: 300000, polling: 1000 }, f0).catch(() => note(`${name}: plants still coming after ${Math.round((Date.now() - t0) / 1000)} s`));
+        plants = `, plants ${await page.evaluate(() => window.wsPlants || "")} after ${Math.round((Date.now() - t0) / 1000)} s more`;
+      }
       await page.screenshot({ path: `${out}/${name}.png` });
       const loaded = await page.evaluate(() => window.wsLoaded || "");
-      note(`screenshot ${name}.png (models loaded: ${loaded})`);
+      note(`screenshot ${name}.png (models loaded: ${loaded}${plants})`);
       const have = loaded.split(",");
       for (const want of mustHave || []) {
         if (!have.includes(want)) { ok = false; note(`PROBLEM: ${want} models not loaded at ${name}`); }

@@ -14,9 +14,9 @@ pub const FLAT: f64 = 62.0;
 pub const FADE: f64 = 100.0;
 
 /// The fenced field: wheat to the north of the gap, melons to the south.
-pub const FIELD: (f32, f32, f32, f32) = (9.0, -15.0, 31.0, 14.0);
-pub const WHEAT: (f32, f32, f32, f32) = (10.0, -14.0, 30.0, 2.0);
-pub const MELON: (f32, f32, f32, f32) = (10.0, 6.0, 22.0, 12.0);
+pub const FIELD: (f32, f32, f32, f32) = (9.0, -13.0, 27.0, 13.0);
+pub const WHEAT: (f32, f32, f32, f32) = (10.0, -12.0, 26.0, 0.0);
+pub const MELON: (f32, f32, f32, f32) = (10.0, 4.0, 22.0, 12.0);
 pub const GARDEN: (f32, f32, f32, f32) = (-9.0, 11.0, -3.0, 17.0);
 pub const YARD: (f32, f32, f32, f32) = (-25.0, 3.0, 7.0, 10.0);
 /// The farmhouse (10 × 6 m) and barn (12 × 8 m) footprints, with their eaves.
@@ -117,7 +117,8 @@ pub fn items(fine: bool) -> Vec<Item> {
     let mut z = z0;
     while z < z1 - 0.1 {
         // (a fence segment runs along +x: turned a quarter it runs along -z, so it starts 2 m further south)
-        let gate = (z - 2.0).abs() < 0.1;
+        // the gate: the segment between the wheat and the melons, on the side toward the yard
+        let gate = z >= WHEAT.3 && z + 2.0 <= MELON.1 + 0.01;
         if !gate {
             put(Kind::Fence, x0, z + 2.0, std::f32::consts::FRAC_PI_2, 1.0);
         }
@@ -164,7 +165,7 @@ pub fn items(fine: bool) -> Vec<Item> {
             let mut x = -33.0;
             while x < 34.0 {
                 let open = [(-0.9, -0.9), (0.9, -0.9), (-0.9, 0.9), (0.9, 0.9), (0.0, 0.0)].iter().filter(|&&(dx, dz)| meadow_ground(x + dx, z + dz)).count();
-                if open >= 4 && noise(x * 0.12, z * 0.12, 51.0) > 0.42 {
+                if open >= 4 && noise(x * 0.12, z * 0.12, 51.0) > 0.5 {
                     put(Kind::Meadow(r.below(4) as u8), x, z, r.below(4) as f32 * std::f32::consts::FRAC_PI_2, 1.0);
                 }
                 x += 2.0;
@@ -172,15 +173,15 @@ pub fn items(fine: bool) -> Vec<Item> {
             z += 2.0;
         }
     }
-    // the woods: a jittered 3 m grid with 15% left empty; spruce about half, birch a third, oak the rest
+    // the woods: a jittered 4.5 m grid with a quarter left empty; spruce about half, birch a third, oak the rest
     let mut z = -80.0;
     while z < 80.0 {
         let mut x = -80.0;
         while x < 80.0 {
-            let (jx, jz) = (x + r.next() * 2.4, z + r.next() * 2.4);
+            let (jx, jz) = (x + r.next() * 3.6, z + r.next() * 3.6);
             let (pick, skip, s) = (r.next(), r.next(), 0.85 + r.next() * 0.35);
             let yaw = r.next() * std::f32::consts::TAU;
-            if skip > 0.15 && in_woods(jx, jz) && !covered(jx, jz) {
+            if skip > 0.25 && in_woods(jx, jz) && !covered(jx, jz) {
                 let kind = if pick < 0.48 {
                     Kind::Spruce(r.below(5) as u8)
                 } else if pick < 0.78 {
@@ -190,9 +191,9 @@ pub fn items(fine: bool) -> Vec<Item> {
                 };
                 put(kind, jx, jz, yaw, s);
             }
-            x += 3.0;
+            x += 4.5;
         }
-        z += 3.0;
+        z += 4.5;
     }
     out
 }
@@ -206,10 +207,16 @@ pub fn ground_rects() -> Vec<(f32, f32, f32, f32, Rgb)> {
     v.push((x0, z0, x1, z1, earth));
     v.push((-20.0, 2.6, -14.0, 3.0, GRAVEL));
     for (rx0, rz0, rx1, rz1) in [WHEAT, MELON] {
+        let wheat = (rx0, rz0) == (WHEAT.0, WHEAT.1);
         let mut z = rz0;
         let mut k = 0;
         while z < rz1 - 0.01 {
-            let c = if k % 2 == 0 { SOIL } else { FURROW };
+            let c = match (wheat, k % 2) {
+                (true, 0) => super::mix(STALK, HEAD_B, 0.5),
+                (true, _) => super::mix(STALK_LOW, HEAD_D, 0.4),
+                (false, 0) => SOIL,
+                _ => FURROW,
+            };
             v.push((rx0, z, rx1, (z + 0.3).min(rz1), c));
             z += 0.3;
             k += 1;
