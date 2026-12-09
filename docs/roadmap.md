@@ -61,6 +61,13 @@ The designer asked to scale the whole world down by half. Answers:
 - **A small medieval farm in the Southeast:** farmhouse and barn, a fenced wheat field, meadow, garden and melons, haystacks, a cart, a well and a track.
 - **Order:** the map first, then the assets.
 
+## Decisions (2026-12-09): the asset rebuild
+- **Grid:** 10 cm on computers, 20 cm on phones. Phones leave out the single grass blades and flowers up close (meadow, flower and clover models) and break things into 20 cm pieces; houses break at 20 cm (40 cm on phones), first pass.
+- **The farm:** in the Southeast fields (grid square P14), 200 m north of the Southeast travel point, on ground levelled for it.
+- **Delivery:** all at once, in one pull request (#25).
+- **Roofs:** thatch on the farm; wood shingles and clay tile in turn in the Bridge City; stone slate on the towers and the biggest house (the hall).
+- **How it was built:** `src/models/` ports the voxel engine's farm builders to Rust; spruce, oak, birch, wheat, meadow, melons and the fence are the rules' own, the rest in the same style (first pass). Every model is made in code when a region first needs it; the Quaternius models and textures are gone.
+
 ## Phases
 | # | Phase | Playable at the end |
 |---|---|---|
@@ -136,3 +143,5 @@ Running alongside every phase: speed on the iPad, engine and graphics, versioned
 **Known:**
 - Start-up with WebGPU is slow (20–30 s); the tiled loading should help (to measure on the iPhone).
 - In one test a pine took more than ten blows of the axe without falling.
+- The asset rules' wind (stalks bending, leaves drifting, in the vertex shader) is not in yet: grass, wheat and leaves stand still.
+- Breaking still cuts each model on its own grid, not one world grid shared by everything (asset rule 1); built things are not yet hollow inside when broken.

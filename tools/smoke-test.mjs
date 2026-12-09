@@ -264,6 +264,9 @@ try {
     ["30-south-clearing", { x: -126106, z: 897290, yaw: 0.0, pitch: 0.0, hours: 14 }],
     ["31-southwest-lake", { x: -1077707, z: 369851, yaw: 1.571, pitch: -0.08, hours: 16 }, ["Southwest"], ["Northeast"]],
     ["32-southeast-valley-fields", { x: 643759, z: 493973, fly: 1, y: 200, yaw: 1.941, pitch: -0.15, hours: 10 }],
+    // the medieval farm in the Southeast fields (src/models/farm.rs), from the track and from above
+    ["32b-southeast-farm", { x: 819860, z: 473044, fly: 1, y: 74, yaw: -0.1, pitch: -0.1, hours: 10 }, ["Southeast"]],
+    ["32c-southeast-farm-from-above", { x: 819880, z: 473020, fly: 1, y: 150, yaw: -0.2, pitch: -0.75, hours: 11 }, ["Southeast"]],
     ["33-terrace-lakes-falls", { x: -534510, z: -731526, fly: 1, y: 177, yaw: 0.896, pitch: 0.05, hours: 12 }],
     ["34-terrace-lakes-from-the-top", { x: -534261, z: -731815, yaw: -2.246, pitch: -0.3, hours: 12 }],
     ["35-ruined-outpost", { x: 1101138, z: 3721, yaw: 3.13, pitch: 0.02, hours: 17 }, ["Bridge City"]],
