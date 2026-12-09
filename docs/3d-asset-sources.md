@@ -15,7 +15,7 @@ Research dates: Nov 17, 2026 (wildlife and sound Nov 21). Always re-check the li
 | Trees, bushes, rocks, flowers, ferns, grass, clover, mushrooms, pebbles | Quaternius Stylized Nature MegaKit | CC0 |
 | The Bridge City's houses, towers, wagons and crates | Quaternius Medieval Village MegaKit | CC0 |
 | Breaking, digging and the flying pieces | The designer's voxel engine (voxel-engine 0.1.0), ported to Rust | MIT |
-| Water, waves and lava that flow (in review, PR #18) | The same engine's farm-demo water, ported to Rust, with waves added | MIT |
+| Water, waves and lava that flow (live, PR #18) | The same engine's farm-demo water, ported to Rust, with waves added | MIT |
 
 Everything else (sky, clouds, the Cloudwall, haze, ground detail, surf, the water's look) is made in the game's own shaders, with no assets. `CREDITS.md` in the repo lists every asset and its source.
 
@@ -54,7 +54,7 @@ BotW is *stylized realism*: realistic shapes and scale, painted textures, soft l
   - Surf washing up the beaches and breaking at the foot of the cliffs.
   - The canyon's banded rock, darker the deeper it goes.
 - **Broken things (live, added v0.6):** cut faces take the colour of the model's texture where it was cut.
-- **Water (in review, added v0.6):** the voxel engine's farm-demo look, in the terrain shader: ripples, sky reflections, see-through turquoise over its bed (deep water opaque), sun glints, white streaks where it runs. No assets.
+- **Water (live, added v0.6):** the voxel engine's farm-demo look, in the terrain shader: ripples, sky reflections, see-through turquoise over its bed (deep water opaque), sun glints, white streaks where it runs. No assets.
 - **Next steps:**
   - BotW-style lighting: soft two-tone light with a rim highlight (a custom shader).
   - Grass and trees that sway in the wind.
@@ -141,7 +141,7 @@ The Rust game makes its own terrain from the design-map recipe; the tools below 
 **Placing thousands of plants/rocks:** the Rust game does its own placement by region. (Godot-era options: Terrain3D's foliage instancing, or ProtonScatter, MIT — github.com/HungryProton/scatter.)
 
 ## Water — Rim Sea, inlet sea, lakes
-- **Chosen (v0.6):** the voxel engine's own water (the farm demo's cellular water, ported to Rust) with a wave field added, and the farm demo's look in the game's shader. It is in review as PR #18.
+- **Chosen (v0.6):** the voxel engine's own water (the farm demo's cellular water, ported to Rust) with a wave field added, and the farm demo's look in the game's shader. It went live with PR #18 on 2026-12-08.
 - Godot-era options, not used: **Boujie Water Shader** (Godot 4.1+, MIT; ocean mesh with LOD, Gerstner waves, shore foam) — github.com/Chrisknyfe/boujie_water_shader · **GodotSSRWater** (MIT; transparent water with reflections and refraction) — github.com/marcelb/GodotSSRWater
 - **Gap:** the half-sphere bowl edge where the sea meets the Cloudwall will need custom work.
 

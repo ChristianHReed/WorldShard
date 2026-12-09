@@ -123,7 +123,7 @@ The plan, phase by phase, and every design decision so far: [docs/roadmap.md](do
 - [x] Region borders, the Great Canyon and the Bridge City, landmarks, shadows, sky and clouds
 - [x] Phase 0: problem log, test builds per pull request, one-hour days, Home Screen app, desktop builds, WebGPU, Bevy 0.20
 - [x] Breaking and digging with the voxel engine (smooth until broken), saved
-- [ ] In review: tiled loading (#17), voxel water with waves, rivers and lava (#18), gathering, tools and toppling (#19), the half-size world (#21)
+- [x] Tiled loading (#17), voxel water with waves, rivers and lava (#18), gathering, tools and toppling (#19), the half-size world (#21): live 2026-12-08
 - [ ] Phase 1: your character and survival
 - [ ] Breath of the Wild look: soft two-tone lighting, wind, painted textures
 - [ ] Native inhabitants, items and player-built content

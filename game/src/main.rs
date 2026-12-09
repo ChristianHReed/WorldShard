@@ -30,7 +30,8 @@ use worldshard::lod::{self, NodeKey};
 use worldshard::bridge;
 use worldshard::landmarks;
 use worldshard::meshgen::{self, model, MeshData, Placement, PropKinds, Tint, DETAIL_CELL, GRASS_CELL, MODELS, PROP_CELL};
-use worldshard::places::{places, MapImage};
+use worldshard::maptiles::{self, MapTile};
+use worldshard::places::places;
 use worldshard::save::{SaveData, STORAGE_KEY};
 use worldshard::sky::{clock_rate, clock_text, sun_state};
 use worldshard::tiles::{self, Eye, Horizon, Stamp, Tops};
@@ -459,6 +460,16 @@ fn page_set_text(name: &str, value: &str) {
         let _ = js_sys::Reflect::set(&w, &JsValue::from_str(name), &JsValue::from_str(value));
     }
 }
+/// Read a value the page left on `window[name]` (as text), and whether `window[name]` is there at all.
+#[cfg(target_arch = "wasm32")]
+fn page_read(name: &str) -> Option<String> {
+    let w = web_sys::window()?;
+    js_sys::Reflect::get(&w, &JsValue::from_str(name)).ok()?.as_string()
+}
+#[cfg(target_arch = "wasm32")]
+fn page_has(name: &str) -> bool {
+    web_sys::window().is_some_and(|w| js_sys::Reflect::get(&w, &JsValue::from_str(name)).is_ok_and(|v| !v.is_undefined() && !v.is_null()))
+}
 #[cfg(target_arch = "wasm32")]
 fn page_set_bytes(name: &str, bytes: &[u8]) {
     if let Some(w) = web_sys::window() {
@@ -474,6 +485,14 @@ fn page_get(_key: &str) -> Option<String> {
 fn page_set_text(_name: &str, _value: &str) {}
 #[cfg(not(target_arch = "wasm32"))]
 fn page_set_bytes(_name: &str, _bytes: &[u8]) {}
+#[cfg(not(target_arch = "wasm32"))]
+fn page_read(_name: &str) -> Option<String> {
+    None
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn page_has(_name: &str) -> bool {
+    false
+}
 
 #[cfg(not(target_arch = "wasm32"))]
 fn storage_get() -> Option<String> {
@@ -2145,7 +2164,11 @@ fn update_hud(
         let deg = (pl.yaw.to_degrees()).rem_euclid(360.0);
         let names = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
         let dir = names[(((deg + 22.5) / 45.0) as usize) % 8];
-        let s = format!("{dir}  {:03.0}", deg);
+        // and the map grid's square ("C4-37"), where there is one
+        let s = match maptiles::grid_ref(pl.x, pl.z) {
+            Some(g) => format!("{dir}  {:03.0}   {g}", deg),
+            None => format!("{dir}  {:03.0}", deg),
+        };
         if t.0 != s {
             t.0 = s;
         }
@@ -2374,14 +2397,52 @@ fn apply_settings(
 #[derive(Default)]
 struct BridgeState {
     wait: f32,
-    map: Option<MapImage>,
-    map_sent: bool,
+    /// the map tile being drawn for the page
+    tile: Option<MapTile>,
     places_sent: bool,
     last_travel: String,
 }
 
 fn json_text(t: &str) -> String {
     t.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// Map tiles for the map screen. The page lists the tiles it still needs in `window.wsMapWant` ("level/i/j,…",
+/// most wanted first) and `window.wsMapOpen` is "1" while the map is open; each finished tile is handed over as
+/// `window.wsTile_level_i_j` (RGBA bytes), which the page takes and removes. A little is drawn each frame: more
+/// while the map is open (the player is looking at it, not the world), a little while it is shut (the first
+/// tiles, so the map opens drawn).
+fn map_tiles(b: &mut BridgeState, t: &worldshard::world::Terrain, dt: f64) {
+    let want = page_read("wsMapWant").unwrap_or_default();
+    let keys: Vec<(u32, u32, u32)> = want.split(',').filter_map(maptiles::parse_key).collect();
+    if keys.is_empty() {
+        b.tile = None;
+        return;
+    }
+    // drop the tile being drawn if the page no longer wants it (the view moved on)
+    if b.tile.as_ref().is_some_and(|m| !keys.contains(&(m.level, m.i, m.j))) {
+        b.tile = None;
+    }
+    let open = page_read("wsMapOpen").as_deref() == Some("1");
+    let budget = if open { (dt * 1000.0 * 0.7).clamp(14.0, 60.0) } else { 3.0 };
+    let start = now_ms();
+    while now_ms() - start < budget {
+        if b.tile.is_none() {
+            // the first wanted tile not already handed over and waiting for the page
+            let next = keys.iter().find(|&&(l, i, j)| !page_has(&format!("wsTile_{l}_{i}_{j}")));
+            let Some(&(l, i, j)) = next else { return };
+            b.tile = Some(MapTile::new(l, i, j));
+        }
+        let Some(m) = b.tile.as_mut() else { return };
+        m.build_rows(t, 2);
+        if m.done() {
+            page_set_bytes(&format!("wsTile_{}_{}_{}", m.level, m.i, m.j), &m.rgba);
+            b.tile = None;
+            if !open {
+                return;
+            }
+        }
+    }
 }
 
 /// The map screen and fast travel: give the page the island map, the places
@@ -2408,23 +2469,9 @@ fn web_bridge(
             .collect();
         let peaks: Vec<String> = t.shadow_peaks().iter().map(|p| format!("[{:.0},{:.0},{:.0}]", p.x, p.z, t.height(p.x, p.z))).collect();
         page_set_text("wsPlaces", &format!("{{\"places\":[{}],\"peaks\":[{}]}}", list.join(","), peaks.join(",")));
+        page_set_text("wsMapInfo", &maptiles::info_json());
     }
-    // the map, a little each frame so the game doesn't stutter (more per
-    // frame when frames are slow anyway)
-    if !b.map_sent {
-        let budget = (time.delta_secs() as f64 * 150.0).clamp(8.0, 400.0);
-        let start = now_ms();
-        let m = b.map.get_or_insert_with(|| MapImage::new(320, worldshard::places::MAP_HALF));
-        while !m.done() && now_ms() - start < budget {
-            m.build_rows(t, 2);
-        }
-        if m.done() {
-            page_set_text("wsMapInfo", &format!("{{\"size\":{},\"half\":{:.0}}}", m.size, m.half));
-            page_set_bytes("wsMap", &m.rgba);
-            b.map = None;
-            b.map_sent = true;
-        }
-    }
+    map_tiles(&mut b, t, time.delta_secs() as f64);
     b.wait -= time.delta_secs();
     if b.wait > 0.0 {
         return;

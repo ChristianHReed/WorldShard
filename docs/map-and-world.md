@@ -1,4 +1,4 @@
-# WorldShard — Map & World Design (v1.3)
+# WorldShard — Map & World Design (v1.4)
 
 ## Origin
 Thor's hammer fell and broke the Earth apart, sending its broken pieces into space, where they collided together to make new worlds. This world is one of those.
@@ -36,6 +36,13 @@ Thor's hammer fell and broke the Earth apart, sending its broken pieces into spa
   - **Snowy core (v1.1):** about a fifth smaller than at first, so the regions have more room. The peaks keep their heights.
 - **Mount St. Helens:** a volcano, set apart from snowy Everest. Grey ash and black lava cover broken, hummocky ground around it, spread farther downwind to the north-east. Only a little dirty snow lies near its top.
 - **Travel time:** 3–5 game days to cross one region on foot, and two weeks to sail from shore to the clouds.
+
+## The grid (v1.4, first pass)
+A grid over the island, for finding your way and for saying where things go (decided 2026-12-08).
+- **Squares:** 100 km, lettered **A to V** from west to east and numbered **1 to 22** from north to south, so the grid runs 1,100 km either side of the centre and holds the whole island. The centre of the island is the north-west corner of L12.
+- **Small squares:** each 100 km square is split into 10 × 10 squares of 10 km, numbered 0–9 west to east, then north to south. **C4-37** is square C4, then 3 east and 7 south inside it.
+- The open Rim Sea beyond the grid has no squares.
+- In the game, the compass shows the square you are in, and the map shows the grid with its letters and numbers (the small squares when zoomed in).
 
 ## Region borders
 Every region is separated from its neighbours by a river, a mountain range or the canyon. Rivers run along the low borders and ranges along the high ones.
@@ -129,10 +136,10 @@ Lakes and forest, more swampy.
 ## Changing the world (v1.2)
 The world is made with the designer's voxel engine (decided 2026-12-07 and 2026-12-08; details in `roadmap.md`).
 - **Breaking and digging (live):** things look like smooth models until broken, then break into voxel pieces with flat cut faces. Trees, bushes, rocks, houses and the ground near the player can be broken; what isn't held up falls. Holes go 3 m deep for now. What is broken stays broken (saved); nothing grows back.
-- **Water (in review):** water flows, spreads and fills holes as in the engine. The sea, lakes and rivers go on beyond what is simulated, so a hole dug from the shore fills from the whole sea and a disturbed river keeps running. The sea has gentle swells (under a metre) that wash up the beaches; storms will bring bigger ones.
-- **Lava (in review):** flows and fills holes too, but thick and slow, and hardens to rock where it meets water.
-- **Under dug ground (in review):** grass and small plants go with it, and a tree whose foot is dug out falls over.
+- **Water (live):** water flows, spreads and fills holes as in the engine. The sea, lakes and rivers go on beyond what is simulated, so a hole dug from the shore fills from the whole sea and a disturbed river keeps running. The sea has gentle swells (under a metre) that wash up the beaches; storms will bring bigger ones.
+- **Lava (live):** flows and fills holes too, but thick and slow, and hardens to rock where it meets water.
+- **Under dug ground (live):** grass and small plants go with it, and a tree whose foot is dug out falls over.
 
 ## Look
 - **Art direction:** the look of *Zelda: Breath of the Wild*.
-- **Water (in review):** the look of the voxel engine's farm demo: see-through turquoise with the bed showing, sky reflections, sun glints and white streaks where it runs.
+- **Water (live):** the look of the voxel engine's farm demo: see-through turquoise with the bed showing, sky reflections, sun glints and white streaks where it runs.
