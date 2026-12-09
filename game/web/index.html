@@ -311,7 +311,9 @@
   .map-body { flex: 1; display: flex; gap: 14px; min-height: 0; }
   .map-wrap { position: relative; flex: none; }
   #map-canvas { display: block; border-radius: 8px; touch-action: none; cursor: crosshair; background: #102040; }
-  #map-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; opacity: .8; }
+  #map-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; opacity: .8; pointer-events: none; }
+  .map-tools { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .panel .map-tools button { min-width: 44px; padding: 6px 8px; background: rgba(8,12,24,.7); }
   .map-side { flex: 1; overflow-y: auto; min-width: 0; }
   #map-pick { margin-bottom: 10px; padding: 8px; border: 1px solid rgba(242,234,214,.3); border-radius: 6px; }
   #map-pick button { margin-top: 6px; }
@@ -360,10 +362,11 @@
 <div id="map-panel" class="panel" hidden>
   <div class="panel-head"><span>MAP</span><button id="map-close">Close</button></div>
   <div class="map-body">
-    <div class="map-wrap"><canvas id="map-canvas" width="640" height="640"></canvas><div id="map-wait">Drawing the map…</div></div>
+    <div class="map-wrap"><canvas id="map-canvas" width="640" height="640"></canvas><div id="map-wait">Drawing the map…</div>
+      <div class="map-tools"><button id="map-in" title="Zoom in (+)">+</button><button id="map-out" title="Zoom out (−)">−</button><button id="map-me" title="Back to where you are">You</button><button id="map-all" title="The whole world">World</button></div></div>
     <div class="map-side">
       <div id="map-pick" hidden><div id="map-pick-text"></div><button id="map-go">Travel here</button></div>
-      <div class="hint">Tap the map to pick any spot, or choose a place:</div>
+      <div class="hint">Drag to move, pinch or scroll to zoom. Tap the map to pick any spot, or choose a place:</div>
       <div id="map-places"></div>
     </div>
   </div>
@@ -838,36 +841,208 @@
   q2.textContent = "Quality: " + (getQ() === "lite" ? "Lite" : "Auto");
   q2.onclick = () => qBtn.click();
 
-  // --- the map: the island, the big peaks, the places, and you ---
+  // --- the map: a top-down picture of the world that the game draws in tiles (see src/maptiles.rs), the grid,
+  // the big peaks, the places and you. Drag to move; pinch, scroll or use + and − to zoom, from the whole world
+  // out to the Cloudwall down to a couple of kilometres across. ---
   const mapPanel = document.getElementById("map-panel");
   const cv = document.getElementById("map-canvas");
   const cx = cv.getContext("2d");
-  let base = null, info = null, pick = null, mapTimer = 0;
+  let info = null, pick = null, mapTimer = 0, mapFrame = 0, cssW = 0, dpr = 1, shown = false;
+  // the view: its centre (metres) and metres per CSS pixel (0 until first opened)
+  const view = { x: 0, z: 0, m: 0 };
+  // tiles the game has drawn: key "level/i/j" -> { c: canvas, used: time }
+  const tiles = new Map();
+  const KEEP = 140;
+  let wanted = [];
   function sizeMap() {
     const phone = innerWidth <= 640;
     const side = Math.floor(phone ? Math.min(innerWidth - 24, innerHeight * 0.55) : Math.min(innerHeight - 90, innerWidth * 0.62));
     cv.style.width = cv.style.height = side + "px";
-    const px = Math.round(side * Math.min(devicePixelRatio || 1, 2));
+    dpr = Math.min(devicePixelRatio || 1, 2);
+    const px = Math.round(side * dpr);
     if (cv.width !== px) { cv.width = cv.height = px; }
+    cssW = side;
   }
-  function loadBase() {
-    if (base || !window.wsMap) return;
-    info = readJson("wsMapInfo");
-    const n = info.size;
-    const off = document.createElement("canvas");
-    off.width = off.height = n;
-    off.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(window.wsMap), n, n), 0, 0);
-    base = off;
-    document.getElementById("map-wait").remove();
+  const haveInfo = () => info || (info = readJson("wsMapInfo"));
+  const minM = () => 1500 / cssW;
+  const maxM = () => (2 * info.root) / cssW;
+  function clampView() {
+    view.m = Math.min(maxM(), Math.max(minM(), view.m));
+    view.x = Math.min(info.root, Math.max(-info.root, view.x));
+    view.z = Math.min(info.root, Math.max(-info.root, view.z));
   }
-  const toPx = (x, z) => [((x + info.half) / (2 * info.half)) * cv.width, ((z + info.half) / (2 * info.half)) * cv.height];
-  const toWorld = (px, py) => [(px / cv.width) * 2 * info.half - info.half, (py / cv.height) * 2 * info.half - info.half];
+  // world metres <-> canvas (device) pixels
+  const toPx = (x, z) => [((x - view.x) / view.m + cssW / 2) * dpr, ((z - view.z) / view.m + cssW / 2) * dpr];
+  const toWorld = (px, py) => [view.x + (px / dpr - cssW / 2) * view.m, view.z + (py / dpr - cssW / 2) * view.m];
+  const fromClient = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * dpr, (e.clientY - r.top) * dpr]; };
+  // the level whose pixels are about as fine as the screen's
+  function levelFor() {
+    const want = (view.m / dpr) * 1.3;
+    const l = Math.ceil(Math.log2((2 * info.root) / (info.tile * want)));
+    return Math.max(0, Math.min(info.max, l));
+  }
+  // the grid square a spot is in ("C4-37"), as the game names it (src/maptiles.rs)
+  const COLS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  function gridRef(x, z) {
+    if (!info) return null;
+    const gx = x + info.gridHalf, gz = z + info.gridHalf, s = info.gridStep;
+    const c = Math.floor(gx / s), r = Math.floor(gz / s);
+    if (c < 0 || r < 0 || c >= info.gridN || r >= info.gridN) return null;
+    const sub = (v, n) => Math.min(9, Math.max(0, Math.floor((v - n * s) / (s / 10))));
+    return `${COLS[c]}${r + 1}-${sub(gx, c)}${sub(gz, r)}`;
+  }
+  // take the tiles the game has finished
+  function collect() {
+    let got = false;
+    for (const k of wanted) {
+      const name = "wsTile_" + k.replace(/\//g, "_");
+      const px = window[name];
+      if (!px) continue;
+      delete window[name];
+      const c = document.createElement("canvas");
+      c.width = c.height = info.tile;
+      c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(px), info.tile, info.tile), 0, 0);
+      tiles.set(k, { c, used: performance.now() });
+      got = true;
+    }
+    if (tiles.size > KEEP) {
+      // let the least recently drawn go (the coarsest three levels stay)
+      const old = [...tiles.entries()].filter(([k]) => +k.split("/")[0] > 2).sort((a, b) => a[1].used - b[1].used);
+      for (const [k] of old.slice(0, tiles.size - KEEP)) tiles.delete(k);
+    }
+    return got;
+  }
+  // tell the game which tiles are still needed, most wanted first
+  function ask(list) {
+    wanted = list.slice(0, 32);
+    window.wsMapWant = wanted.join(",");
+  }
+  // draw one tile, or the nearest coarser one already drawn, cut to fit; true if it was the tile itself
+  function drawTile(L, i, j, px, py, s) {
+    for (let up = 0; up <= L; up++) {
+      const t = tiles.get(`${L - up}/${i >> up}/${j >> up}`);
+      if (!t) continue;
+      const f = 1 << up, sub = info.tile / f;
+      cx.drawImage(t.c, (i - ((i >> up) << up)) * sub, (j - ((j >> up) << up)) * sub, sub, sub, px, py, s, s);
+      t.used = performance.now();
+      return up === 0;
+    }
+    cx.fillStyle = "#0f2a55";
+    cx.fillRect(px, py, s, s);
+    return false;
+  }
+  function drawGround() {
+    const L = levelFor(), n = 1 << L, size = (2 * info.root) / n;
+    const [wx0, wz0] = toWorld(0, 0), [wx1, wz1] = toWorld(cv.width, cv.height);
+    const i0 = Math.max(0, Math.floor((wx0 + info.root) / size)), i1 = Math.min(n - 1, Math.floor((wx1 + info.root) / size));
+    const j0 = Math.max(0, Math.floor((wz0 + info.root) / size)), j1 = Math.min(n - 1, Math.floor((wz1 + info.root) / size));
+    cx.fillStyle = "#e9ebef";
+    cx.fillRect(0, 0, cv.width, cv.height);
+    const need = [];
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const [px, py] = toPx(-info.root + i * size, -info.root + j * size);
+        const [qx, qy] = toPx(-info.root + (i + 1) * size, -info.root + (j + 1) * size);
+        const x0 = Math.floor(px), y0 = Math.floor(py);
+        if (!drawTile(L, i, j, x0, y0, Math.max(Math.ceil(qx) - x0, Math.ceil(qy) - y0))) {
+          const d = Math.hypot((i + 0.5) * size - info.root - view.x, (j + 0.5) * size - info.root - view.z);
+          need.push([d, `${L}/${i}/${j}`]);
+        }
+      }
+    }
+    need.sort((a, b) => a[0] - b[0]);
+    // the whole world first (it is quick), then what is on screen, nearest the middle first
+    const list = [];
+    if (!tiles.has("0/0/0")) list.push("0/0/0");
+    for (const [, k] of need) list.push(k);
+    ask(list);
+  }
+  // the grid: 100 km squares lettered west to east and numbered north to south, 10 km squares inside when close
+  function drawGrid() {
+    const g = info.gridStep, H = info.gridHalf, N = info.gridN;
+    const per = (g / view.m) * dpr;
+    if (per < 6 * dpr) return;
+    const [ax, ay] = toPx(-H, -H), [bx, by] = toPx(H, H);
+    cx.save();
+    cx.beginPath();
+    cx.rect(Math.max(0, ax), Math.max(0, ay), Math.min(cv.width, bx) - Math.max(0, ax), Math.min(cv.height, by) - Math.max(0, ay));
+    cx.clip();
+    const lines = (step, alpha, width) => {
+      const [wx0, wz0] = toWorld(0, 0), [wx1, wz1] = toWorld(cv.width, cv.height);
+      cx.strokeStyle = `rgba(255,255,255,${alpha})`;
+      cx.lineWidth = width * dpr;
+      cx.beginPath();
+      for (let x = Math.max(-H, Math.ceil(wx0 / step) * step); x <= Math.min(H, wx1); x += step) { const [px] = toPx(x, 0); cx.moveTo(px, ay); cx.lineTo(px, by); }
+      for (let z = Math.max(-H, Math.ceil(wz0 / step) * step); z <= Math.min(H, wz1); z += step) { const [, py] = toPx(0, z); cx.moveTo(ax, py); cx.lineTo(bx, py); }
+      cx.stroke();
+    };
+    const small = per / 10 >= 12 * dpr;
+    if (small) lines(g / 10, 0.22, 0.6);
+    lines(g, 0.5, 1);
+    cx.restore();
+    cx.strokeStyle = "rgba(255,255,255,.6)";
+    cx.lineWidth = 1.2 * dpr;
+    cx.strokeRect(ax, ay, bx - ax, by - ay);
+    // names: along the top and left edges, then in each square when there is room
+    const [wx0, wz0] = toWorld(0, 0), [wx1, wz1] = toWorld(cv.width, cv.height);
+    const c0 = Math.max(0, Math.floor((wx0 + H) / g)), c1 = Math.min(N - 1, Math.floor((wx1 + H) / g));
+    const r0 = Math.max(0, Math.floor((wz0 + H) / g)), r1 = Math.min(N - 1, Math.floor((wz1 + H) / g));
+    const label = (text, x, y, size, align, base) => {
+      cx.font = `${Math.round(size * dpr)}px Georgia, serif`;
+      cx.textAlign = align; cx.textBaseline = base;
+      cx.lineWidth = 3 * dpr; cx.strokeStyle = "rgba(10,14,28,.8)"; cx.strokeText(text, x, y);
+      cx.fillStyle = "#f4eedc"; cx.fillText(text, x, y);
+    };
+    if (per >= 16 * dpr) {
+      const top = Math.max(ay, 0) + 3 * dpr, left = Math.max(ax, 0) + 4 * dpr;
+      for (let c = c0; c <= c1; c++) { const [px] = toPx(-H + (c + 0.5) * g, 0); label(COLS[c], px, top, 11, "center", "top"); }
+      for (let r = r0; r <= r1; r++) { const [, py] = toPx(0, -H + (r + 0.5) * g); label(String(r + 1), left, py, 11, "left", "middle"); }
+    }
+    if (per >= 90 * dpr) {
+      for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+        const [px, py] = toPx(-H + c * g, -H + r * g);
+        label(`${COLS[c]}${r + 1}`, px + 4 * dpr, py + 4 * dpr, 12, "left", "top");
+      }
+    }
+    if (small && per / 10 >= 64 * dpr) {
+      const s = g / 10;
+      const i0 = Math.max(0, Math.floor((wx0 + H) / s)), i1 = Math.min(N * 10 - 1, Math.floor((wx1 + H) / s));
+      const k0 = Math.max(0, Math.floor((wz0 + H) / s)), k1 = Math.min(N * 10 - 1, Math.floor((wz1 + H) / s));
+      for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
+        const [px, py] = toPx(-H + i * s, -H + k * s);
+        label(`${COLS[Math.floor(i / 10)]}${Math.floor(k / 10) + 1}-${i % 10}${k % 10}`, px + 3 * dpr, py + 3 * dpr, 10, "left", "top");
+      }
+    }
+  }
+  // a bar for the scale, bottom left
+  function drawScale() {
+    const target = (cssW * 0.28) * view.m;
+    const pow = Math.pow(10, Math.floor(Math.log10(target)));
+    const len = [1, 2, 5].map((f) => f * pow).filter((v) => v <= target).pop() || pow;
+    const w = (len / view.m) * dpr, x = 10 * dpr, y = cv.height - 12 * dpr;
+    cx.strokeStyle = "rgba(10,14,28,.8)"; cx.lineWidth = 5 * dpr;
+    cx.beginPath(); cx.moveTo(x, y); cx.lineTo(x + w, y); cx.stroke();
+    cx.strokeStyle = "#f4eedc"; cx.lineWidth = 2 * dpr;
+    cx.beginPath(); cx.moveTo(x, y); cx.lineTo(x + w, y); cx.stroke();
+    cx.font = `${Math.round(11 * dpr)}px Georgia, serif`; cx.textAlign = "left"; cx.textBaseline = "bottom";
+    const t = len >= 1000 ? `${(len / 1000).toLocaleString()} km` : `${len} m`;
+    cx.lineWidth = 3 * dpr; cx.strokeStyle = "rgba(10,14,28,.8)"; cx.strokeText(t, x, y - 4 * dpr);
+    cx.fillStyle = "#f4eedc"; cx.fillText(t, x, y - 4 * dpr);
+  }
   function drawMap() {
-    loadBase();
-    if (!base) return;
-    const W = cv.width, k = W / 640;
-    cx.imageSmoothingEnabled = true;
-    cx.drawImage(base, 0, 0, W, W);
+    if (!haveInfo() || !cssW) return;
+    if (!shown) {
+      // first open: the whole island, round where you are
+      shown = true;
+      const me = (window.wsPlayer || "").split(",").map(Number);
+      view.x = isFinite(me[0]) ? me[0] * 0.5 : 0; view.z = isFinite(me[1]) ? me[1] * 0.5 : 0;
+      view.m = 2_200_000 / cssW;
+      const w = document.getElementById("map-wait"); if (w) w.remove();
+    }
+    clampView();
+    drawGround();
+    drawGrid();
+    const k = dpr;
     const data = readJson("wsPlaces");
     if (data) {
       // the big peaks
@@ -877,23 +1052,26 @@
         cx.beginPath(); cx.moveTo(px, py - s); cx.lineTo(px + s * 0.9, py + s * 0.6); cx.lineTo(px - s * 0.9, py + s * 0.6); cx.closePath();
         cx.fillStyle = "#f4f1ea"; cx.strokeStyle = "#3a3a40"; cx.lineWidth = 1.5 * k; cx.fill(); cx.stroke();
       }
-      // the places: regions in larger type, landmarks smaller; each name
-      // set where it covers no peak, dot or other name (Everest's above,
-      // St. Helens' below, by preference)
+      // the places: regions in larger type, landmarks smaller; each name set where it covers no peak, dot or other
+      // name (Everest's above, St. Helens' below, by preference)
       const taken = [];
-      for (const [x, z, h] of data.peaks) {
+      for (const [x, z] of data.peaks) {
         const [px, py] = toPx(x, z), s = 12 * k;
         taken.push([px - s, py - s, px + s, py + s]);
       }
       const regions = ["North", "Northeast", "Southeast", "South", "Southwest", "Northwest"];
-      const shown = data.places.filter((p) => p.name !== "Start");
-      for (const p of shown) {
+      // (when zoomed far out, only the regions)
+      const far = view.m > 4000;
+      const shownP = data.places.filter((p) => p.name !== "Start" && (!far || regions.includes(p.name)));
+      for (const p of shownP) {
         const [px, py] = toPx(p.x, p.z);
         taken.push([px - 5 * k, py - 5 * k, px + 5 * k, py + 5 * k]);
       }
       const hits = (b) => taken.some((t) => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1]);
-      for (const p of shown) {
+      cx.textBaseline = "alphabetic";
+      for (const p of shownP) {
         const [px, py] = toPx(p.x, p.z);
+        if (px < -50 * k || py < -50 * k || px > cv.width + 50 * k || py > cv.height + 50 * k) continue;
         const big = regions.includes(p.name) || p.name.startsWith("Mount");
         const size = Math.round((big ? 13 : 11) * k);
         cx.font = `${size}px Georgia, serif`;
@@ -934,7 +1112,11 @@
       cx.closePath();
       cx.fillStyle = "#e8483a"; cx.strokeStyle = "#fff"; cx.lineWidth = 2 * k; cx.fill(); cx.stroke();
     }
+    drawScale();
+    window.wsMapView = `${Math.round(view.x)},${Math.round(view.z)},${view.m.toFixed(2)},${levelFor()},${tiles.size}`;
   }
+  // redraw on the next frame (once, however many changes come in before it)
+  const redraw = () => { if (!mapFrame) mapFrame = requestAnimationFrame(() => { mapFrame = 0; drawMap(); }); };
   function listPlaces() {
     const data = readJson("wsPlaces");
     const box = document.getElementById("map-places");
@@ -942,7 +1124,7 @@
     for (const p of data.places) {
       const b = document.createElement("button");
       b.className = "place";
-      b.innerHTML = `${p.name}<small>${p.sub}</small>`;
+      b.innerHTML = `${p.name}<small>${p.sub}${gridRef(p.x, p.z) ? " · " + gridRef(p.x, p.z) : ""}</small>`;
       b.onclick = () => travel(p.x, p.z, p.name);
       box.appendChild(b);
     }
@@ -953,28 +1135,123 @@
     toast(`Travelling to ${label}…`);
   }
   function openMap() {
-    sizeMap(); listPlaces(); drawMap();
+    sizeMap(); haveInfo(); listPlaces();
     mapPanel.hidden = false;
+    window.wsMapOpen = "1";
+    redraw();
     clearInterval(mapTimer);
-    mapTimer = setInterval(() => { listPlaces(); drawMap(); }, 300);
+    // take finished tiles and move your arrow a few times a second
+    mapTimer = setInterval(() => { if (!info) haveInfo(); listPlaces(); collect(); redraw(); }, 200);
   }
-  function closeMap() { mapPanel.hidden = true; clearInterval(mapTimer); pick = null; document.getElementById("map-pick").hidden = true; }
+  function closeMap() {
+    mapPanel.hidden = true; window.wsMapOpen = "0"; clearInterval(mapTimer); pick = null;
+    document.getElementById("map-pick").hidden = true;
+    preload();
+  }
+  // while the map is shut, the game draws the coarsest tiles a little at a time, so the map opens already drawn
+  function preload() {
+    clearInterval(mapTimer);
+    mapTimer = setInterval(() => {
+      if (!haveInfo()) return;
+      collect();
+      const first = ["0/0/0", "1/0/0", "1/1/0", "1/0/1", "1/1/1", "2/1/1", "2/2/1", "2/1/2", "2/2/2"].filter((k) => !tiles.has(k));
+      ask(first);
+      if (!first.length) clearInterval(mapTimer);
+    }, 1000);
+  }
+  preload();
   document.getElementById("map-btn").onclick = openMap;
   document.getElementById("map-close").onclick = closeMap;
+  // zoom by `f` keeping the spot under (px, py) (canvas pixels) where it is
+  function zoomAt(f, px, py) {
+    if (!info) return;
+    const [wx, wz] = toWorld(px, py);
+    view.m *= f;
+    clampView();
+    view.x = wx - (px / dpr - cssW / 2) * view.m;
+    view.z = wz - (py / dpr - cssW / 2) * view.m;
+    clampView();
+    redraw();
+  }
+  document.getElementById("map-in").onclick = () => zoomAt(0.5, cv.width / 2, cv.height / 2);
+  document.getElementById("map-out").onclick = () => zoomAt(2, cv.width / 2, cv.height / 2);
+  document.getElementById("map-me").onclick = () => {
+    const me = (window.wsPlayer || "").split(",").map(Number);
+    if (!info || !isFinite(me[0])) return;
+    view.x = me[0]; view.z = me[1]; view.m = Math.min(view.m, 60_000 / cssW); clampView(); redraw();
+  };
+  document.getElementById("map-all").onclick = () => { if (!info) return; view.x = 0; view.z = 0; view.m = maxM(); redraw(); };
+  // (for the smoke test: look at a spot, `across` metres wide)
+  window.wsMapGoto = (x, z, across) => { if (!info) return; shown = true; view.x = x; view.z = z; view.m = across / cssW; clampView(); redraw(); };
+  cv.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const [px, py] = fromClient(e);
+    zoomAt(Math.exp(e.deltaY * (e.deltaMode ? 0.05 : 0.0015)), px, py);
+  }, { passive: false });
+  // drag to move, pinch to zoom; a tap (no movement) picks a spot
+  const fingers = new Map();
+  let anchor = null, moved = false;
+  function startGesture() {
+    const pts = [...fingers.values()];
+    if (!pts.length || !info) { anchor = null; return; }
+    const mx = pts.reduce((a, p) => a + p[0], 0) / pts.length, my = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+    const d = pts.length > 1 ? Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]) : 0;
+    anchor = { world: toWorld(mx, my), d, m: view.m };
+  }
+  function moveGesture() {
+    const pts = [...fingers.values()];
+    if (!anchor || !pts.length) return;
+    const mx = pts.reduce((a, p) => a + p[0], 0) / pts.length, my = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+    if (pts.length > 1 && anchor.d > 0) {
+      const d = Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]);
+      view.m = anchor.m * anchor.d / Math.max(d, 1);
+      clampView();
+    }
+    view.x = anchor.world[0] - (mx / dpr - cssW / 2) * view.m;
+    view.z = anchor.world[1] - (my / dpr - cssW / 2) * view.m;
+    clampView();
+    redraw();
+  }
+  let downAt = null;
   cv.addEventListener("pointerdown", (e) => {
     if (!info) return;
-    const r = cv.getBoundingClientRect();
-    const [x, z] = toWorld(((e.clientX - r.left) / r.width) * cv.width, ((e.clientY - r.top) / r.height) * cv.height);
+    cv.setPointerCapture(e.pointerId);
+    fingers.set(e.pointerId, fromClient(e));
+    if (fingers.size === 1) { moved = false; downAt = fromClient(e); }
+    startGesture();
+  });
+  cv.addEventListener("pointermove", (e) => {
+    if (!fingers.has(e.pointerId)) return;
+    const p = fromClient(e);
+    fingers.set(e.pointerId, p);
+    if (downAt && Math.hypot(p[0] - downAt[0], p[1] - downAt[1]) > 8 * dpr) moved = true;
+    if (fingers.size > 1) moved = true;
+    if (moved) moveGesture();
+  });
+  const lift = (e) => {
+    if (!fingers.has(e.pointerId)) return;
+    const tap = !moved && fingers.size === 1 && e.type === "pointerup";
+    fingers.delete(e.pointerId);
+    startGesture();
+    if (tap) pickAt(fromClient(e));
+  };
+  cv.addEventListener("pointerup", lift);
+  cv.addEventListener("pointercancel", lift);
+  function pickAt([px, py]) {
+    const [x, z] = toWorld(px, py);
     pick = [x, z];
     const ew = x >= 0 ? "E" : "W", ns = z >= 0 ? "S" : "N";
-    document.getElementById("map-pick-text").textContent = `${Math.abs(Math.round(x / 1000)).toLocaleString()} km ${ew}, ${Math.abs(Math.round(z / 1000)).toLocaleString()} km ${ns} of the centre`;
+    const g = gridRef(x, z);
+    document.getElementById("map-pick-text").textContent = `${g ? "Grid " + g + " · " : ""}${Math.abs(Math.round(x / 1000)).toLocaleString()} km ${ew}, ${Math.abs(Math.round(z / 1000)).toLocaleString()} km ${ns} of the centre`;
     document.getElementById("map-pick").hidden = false;
-    drawMap();
-  });
+    redraw();
+  }
   document.getElementById("map-go").onclick = () => { if (pick) travel(pick[0], pick[1], "the picked spot"); };
-  addEventListener("resize", () => { if (!mapPanel.hidden) { sizeMap(); drawMap(); } });
+  addEventListener("resize", () => { if (!mapPanel.hidden) { sizeMap(); redraw(); } });
   addEventListener("keydown", (e) => {
     if (e.key === "m" || e.key === "M") { mapPanel.hidden ? openMap() : closeMap(); }
+    if (!mapPanel.hidden && (e.key === "+" || e.key === "=")) zoomAt(0.5, cv.width / 2, cv.height / 2);
+    if (!mapPanel.hidden && (e.key === "-" || e.key === "_")) zoomAt(2, cv.width / 2, cv.height / 2);
     if (e.key === "Escape") { closeMap(); settingsPanel.hidden = true; }
   });
 

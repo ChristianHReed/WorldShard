@@ -49,10 +49,13 @@ try {
     await phone.screenshot({ path: `${out}/0-phone.png` });
     // the map screen on a phone
     try {
-      await phone.waitForFunction(() => !!window.wsMap, { timeout: 300000, polling: 500 });
+      await phone.waitForFunction(() => !!window.wsMapInfo, { timeout: 300000, polling: 500 });
       await phone.click("#map-btn");
+      // (the map's own tiles, drawn by the game while the map is open)
+      await phone.waitForFunction(() => +(window.wsMapView || "0,0,0,0,0").split(",")[4] >= 3, { timeout: 180000, polling: 500 }).catch(() => note("phone map: tiles slow"));
       await new Promise((r) => setTimeout(r, 1500));
       await phone.screenshot({ path: `${out}/0b-phone-map.png` });
+      note(`phone map: ${await phone.evaluate(() => window.wsMapView)}`);
     } catch (e) {
       ok = false;
       note(`phone map: ${e.message}`);
@@ -180,16 +183,31 @@ try {
     if (!c.kept || c.crashed) ok = false;
   }
 
-  // the map's places, fast travel to a place, and the settings sliders. (The
-  // map picture itself is drawn a little each frame, which takes many minutes
-  // at full quality in software rendering: it's checked on the phone above,
-  // and again at the end of this run.)
+  // the map (zoomed out to the Cloudwall and in on the Bridge City), fast
+  // travel to a place, and the settings sliders
   try {
-    await page.waitForFunction(() => !!window.wsPlaces, { timeout: 300000, polling: 500 });
+    await page.waitForFunction(() => !!window.wsPlaces && !!window.wsMapInfo, { timeout: 300000, polling: 500 });
     await page.click("#map-btn");
     await new Promise((r) => setTimeout(r, 1500));
     await page.screenshot({ path: `${out}/11-map.png` });
-    note("screenshot 11-map.png");
+    note(`screenshot 11-map.png (${await page.evaluate(() => window.wsMapView)})`);
+    // zoomed: the whole world out to the Cloudwall, then close on the Bridge City (2.5 km across), each once its
+    // tiles are drawn (the view's fifth number counts the tiles the page has)
+    const mapShot = async (name, x, z, across) => {
+      await page.evaluate((a) => window.wsMapGoto(a.x, a.z, a.across), { x, z, across });
+      const t0 = Date.now();
+      // (once the page has asked for the new view's tiles, wait until none are missing)
+      await new Promise((r) => setTimeout(r, 1500));
+      await page.waitForFunction(() => !(window.wsMapWant || "").length, { timeout: 240000, polling: 500 })
+        .catch(() => note(`${name}: tiles still coming after ${Math.round((Date.now() - t0) / 1000)} s`));
+      await new Promise((r) => setTimeout(r, 1000));
+      await page.screenshot({ path: `${out}/${name}.png` });
+      note(`screenshot ${name}.png (${await page.evaluate(() => window.wsMapView)}, ${Math.round((Date.now() - t0) / 1000)} s)`);
+    };
+    const bridgeAt = await page.evaluate(() => JSON.parse(window.wsPlaces).places.find((q) => q.name === "The Bridge City"));
+    await mapShot("11b-map-whole-world", 0, 0, 12000000);
+    if (bridgeAt) await mapShot("11c-map-bridge-city", bridgeAt.x, bridgeAt.z, 2500);
+    await page.click("#map-all");
     const target = await page.evaluate(() => {
       const p = JSON.parse(window.wsPlaces).places.find((q) => q.name === "Northeast");
       [...document.querySelectorAll("#map-places .place")].find((b) => b.textContent.startsWith("Northeast")).click();
@@ -358,16 +376,16 @@ try {
     note(`water: ${e.message}`);
   }
 
-  // by now the map picture has had the whole run to draw at full quality
+  // the map again at the end, with the tiles gathered over the run
   try {
-    await page.waitForFunction(() => !!window.wsMap, { timeout: 120000, polling: 1000 });
+    await page.waitForFunction(() => !!window.wsMapInfo, { timeout: 120000, polling: 1000 });
     await page.evaluate(() => { for (const p of document.querySelectorAll(".panel")) p.hidden = true; });
     await page.click("#map-btn");
     await new Promise((r) => setTimeout(r, 2000));
     await page.screenshot({ path: `${out}/40-map-picture.png` });
-    note("screenshot 40-map-picture.png (the map picture, drawn at full quality)");
+    note(`screenshot 40-map-picture.png (${await page.evaluate(() => window.wsMapView)})`);
   } catch (e) {
-    note(`map picture at full quality: not drawn yet (${e.message}); the phone check covers it`);
+    note(`map at the end: ${e.message}`);
   }
 
   // the WebGPU build, where this Chrome has WebGPU (it often doesn't with

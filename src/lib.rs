@@ -6,6 +6,7 @@
 pub mod breakage;
 pub mod fluid;
 pub mod lod;
+pub mod maptiles;
 pub mod bridge;
 pub mod city;
 pub mod landmarks;

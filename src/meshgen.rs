@@ -995,7 +995,7 @@ fn choose_prop(s: &Sample, q: f64, pick: f64, size: f64) -> Option<(u16, f64, Ti
                 Some((v(ROCK, 3), 1.2 + size * 2.6, Tint::Normal))
             } else if q < 0.025 {
                 Some((v(ROCK, 3), 0.4 + size * 1.6, Tint::Normal))
-            } else if s.h < 1_900.0 && q < 0.04 {
+            } else if s.h < 1_900.0 * S && q < 0.04 {
                 Some((v(PINE, 5), 1.2 + size * 0.6, Tint::Normal))
             } else {
                 None
@@ -1029,7 +1029,7 @@ fn choose_prop(s: &Sample, q: f64, pick: f64, size: f64) -> Option<(u16, f64, Ti
                 Some((v(ROCK, 3), 0.35 + size * 1.4, Tint::Desert))
             } else if q < 0.016 {
                 Some((v(DEAD, 3), 0.6 + size * 0.4, Tint::Dry))
-            } else if s.h < 1_000.0 && q < 0.022 {
+            } else if s.h < 1_000.0 * S && q < 0.022 {
                 Some((BUSH, 0.5 + size * 0.4, Tint::Dry))
             } else {
                 None
