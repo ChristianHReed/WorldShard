@@ -7,7 +7,7 @@
 //! World space: metres, +x east, +z south, y up, island centre at (0, 0).
 
 use super::borders::{BorderPath, BridgeSite, Canyon, River, ABUTMENT_BLEND, ABUTMENT_R, DECK_HALF_W};
-use super::features::{needle_height, Needle, Oasis, Outpost, Tableland, Terraces};
+use super::features::{needle_height, Needle, Oasis, Outpost, RockDome, Tableland, Terraces};
 use super::island::*;
 use super::noise::{angd, lerp, sm, Rng};
 
@@ -404,9 +404,10 @@ pub struct Terrain {
     pub bridge: BridgeSite,
     /// The bridge city's buildings, sorted along the deck.
     pub city: Vec<crate::city::Lot>,
-    /// Tablelands linking regions, oases in the dune sea, the Needles, the
-    /// Terrace Lakes and the ruined outpost (see `features.rs`).
+    /// Tablelands, Southwest rock domes, oases, the Needles, the Terrace
+    /// Lakes and the ruined outpost (see `features.rs`).
     pub tablelands: Vec<Tableland>,
+    pub rock_domes: Vec<RockDome>,
     pub oases: Vec<Oasis>,
     pub needles: Vec<Needle>,
     pub terraces: Option<Terraces>,
@@ -446,6 +447,7 @@ impl Terrain {
             features: false,
             city: Vec::new(),
             tablelands: Vec::new(),
+            rock_domes: Vec::new(),
             oases: Vec::new(),
             needles: Vec::new(),
             terraces: None,
@@ -570,6 +572,55 @@ impl Terrain {
                 let top = if k == 0 { 380.0 } else { 140.0 + rn.next() * 210.0 };
                 t.needles.push(Needle { x: cx + a.cos() * d, z: cz + a.sin() * d, r: 70.0 + top * 0.22, top });
             }
+        }
+        // rock domes in the Southwest grasslands, including the Three
+        // Sisters cluster and the Lone Sentinel as the fourth dome
+        let placements = [
+            (146.0, 232.0, 2_100.0, 720.0, 0.10),
+            (146.7, 232.2, 1_850.0, 650.0, 0.50),
+            (145.4, 232.5, 1_700.0, 590.0, 0.85),
+            (164.0, 292.0, 1_800.0, 850.0, 0.65),
+            (137.0, 190.0, 1_100.0, 520.0, 0.15),
+            (153.0, 190.0, 900.0, 470.0, 0.80),
+            (170.0, 207.0, 1_050.0, 560.0, 0.45),
+            (137.0, 241.0, 1_250.0, 620.0, 0.90),
+            (155.0, 252.0, 850.0, 480.0, 0.25),
+            (171.0, 264.0, 1_000.0, 540.0, 0.60),
+            (140.0, 286.0, 1_400.0, 700.0, 0.35),
+            (151.0, 307.0, 1_200.0, 650.0, 0.80),
+            (170.0, 324.0, 900.0, 570.0, 0.10),
+            (138.0, 337.0, 1_100.0, 610.0, 0.70),
+            (158.0, 349.0, 1_300.0, 680.0, 0.40),
+        ];
+        let mut rd_rng = Rng::new(18_507);
+        for (k, &(deg, rp, radius, top, blocky)) in placements.iter().enumerate() {
+            let jitter = if k < 3 { 0.35 } else { 2.0 };
+            let radial_jitter = if k < 3 { 0.45 } else { 7.0 };
+            let valid = |deg: f64, rp: f64| {
+                let (mx, my) = pol(deg, rp);
+                let mut weights = [0.0; 6];
+                t.island.region_weights(deg, mx, my, &mut weights);
+                (t.island.land_at(mx, my) > 0.10 && weights[4] > 0.7).then_some((mx, my))
+            };
+            let spot = (0..24).find_map(|_| {
+                let candidate_deg = deg + (rd_rng.next() - 0.5) * 2.0 * jitter;
+                let candidate_rp = rp + (rd_rng.next() - 0.5) * 2.0 * radial_jitter;
+                valid(candidate_deg, candidate_rp)
+            });
+            let (mx, my) = spot.unwrap_or_else(|| {
+                (180..=360)
+                    .step_by(2)
+                    .flat_map(|candidate_rp| {
+                        (135..=172).map(move |candidate_deg| (candidate_deg as f64, candidate_rp as f64))
+                    })
+                    .find_map(|(candidate_deg, candidate_rp)| valid(candidate_deg, candidate_rp))
+                    .expect("Southwest has land for the rock dome placements")
+            });
+            let (x, z) = to_world(mx, my);
+            let size = 0.94 + 0.12 * rd_rng.next();
+            let height = 0.97 + 0.06 * rd_rng.next();
+            let blockiness = (blocky + (rd_rng.next() - 0.5) * 0.12).clamp(0.0, 1.0);
+            t.rock_domes.push(RockDome { x, z, r: radius * size, top: top * height, seed: rd_rng.next() * 100.0, blocky: blockiness });
         }
         // the Terrace Lakes: on low Northwest ground clear of its big lakes,
         // stepping down away from the North's range
@@ -827,6 +878,9 @@ impl Terrain {
         // tablelands linking regions
         for tb in &self.tablelands {
             h = tb.lift(n, wx, wz, h);
+        }
+        for dm in &self.rock_domes {
+            h = dm.lift(n, wx, wz, h);
         }
         // a range of lesser mountains around the giants
         let mask = ((-(d1 / RANGE_R).powf(1.6)).exp() + 0.35 * (-(d2 / 110_000.0).powf(1.6)).exp()).min(1.0);
@@ -1572,6 +1626,22 @@ impl Default for Terrain {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn southwest_rock_domes_are_placed_on_southwest_land() {
+        let t = Terrain::new();
+        assert_eq!(t.rock_domes.len(), 15);
+        for dome in &t.rock_domes {
+            let p = t.map_pt(dome.x, dome.z);
+            let mut weights = [0.0; 6];
+            t.island.region_weights(p.deg, p.x, p.y, &mut weights);
+            assert!(t.island.land_at(p.x, p.y) > 0.0);
+            assert!(weights[4] > 0.7);
+            let h = t.height(dome.x, dome.z);
+            let ring = t.height(dome.x + dome.r * 2.2, dome.z);
+            assert!(h > ring + 100.0, "dome at {},{} rises from {ring} to {h}", dome.x, dome.z);
+        }
+    }
 
     #[test]
     fn island_area_matches_australia() {

@@ -44,6 +44,12 @@ pub fn places(t: &Terrain) -> Vec<Place> {
     if let Some(oa) = t.oases.first() {
         out.push(Place { name: "Oasis".into(), sub: "Water in the Northeast's dune sea".into(), x: oa.x + oa.r * 1.6, z: oa.z });
     }
+    if let Some(dm) = t.rock_domes.first() {
+        out.push(Place { name: "The Three Sisters".into(), sub: "Three sandstone domes above the grasslands".into(), x: dm.x, z: dm.z });
+    }
+    if let Some(dm) = t.rock_domes.get(3) {
+        out.push(Place { name: "Lone Sentinel".into(), sub: "A lone sandstone dome on the open plain".into(), x: dm.x, z: dm.z });
+    }
     out
 }
 
@@ -113,7 +119,11 @@ mod tests {
     fn every_region_has_a_place_on_dry_land() {
         let t = Terrain::new();
         let ps = places(&t);
-        assert_eq!(ps.len(), 1 + REGIONS.len() + 7, "{:?}", ps.iter().map(|p| &p.name).collect::<Vec<_>>());
+        assert_eq!(ps.len(), 1 + REGIONS.len() + 9, "{:?}", ps.iter().map(|p| &p.name).collect::<Vec<_>>());
+        let sisters = ps.iter().find(|p| p.name == "The Three Sisters").unwrap();
+        let sentinel = ps.iter().find(|p| p.name == "Lone Sentinel").unwrap();
+        assert_eq!((sisters.x, sisters.z), (t.rock_domes[0].x, t.rock_domes[0].z));
+        assert_eq!((sentinel.x, sentinel.z), (t.rock_domes[3].x, t.rock_domes[3].z));
         for p in &ps[1..1 + REGIONS.len()] {
             let s = t.sample(p.x, p.z);
             assert!(s.water.is_none() && s.h > 0.0, "{} at {:.0},{:.0}", p.name, p.x, p.z);
