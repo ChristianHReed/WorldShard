@@ -12,7 +12,7 @@
 
 use crate::city::Lot;
 use crate::worldgen::borders::BridgeSite;
-use crate::worldgen::features::{Fall, Needle, Oasis, Outpost, TerraceLake, Terraces};
+use crate::worldgen::features::{Fall, Needle, Oasis, Outpost, RockDome, TerraceLake, Terraces};
 use crate::worldgen::terrain as full;
 pub use crate::worldgen::terrain::{Sample, ShadowPeak};
 
@@ -58,6 +58,7 @@ pub struct Terrain {
     pub terraces: Option<Terraces>,
     pub oases: Vec<Oasis>,
     pub needles: Vec<Needle>,
+    pub rock_domes: Vec<RockDome>,
 }
 
 impl Default for Terrain {
@@ -95,7 +96,8 @@ impl Terrain {
         });
         let oases = full.oases.iter().map(|o| Oasis { x: o.x * S, z: o.z * S, r: o.r * S, floor: o.floor * S }).collect();
         let needles = full.needles.iter().map(|n| Needle { x: n.x * S, z: n.z * S, r: n.r * S, top: n.top * S }).collect();
-        Terrain { everest: p(full.everest), helens: p(full.helens), bridge, city, outpost, terraces, oases, needles, full }
+        let rock_domes = full.rock_domes.iter().map(|dm| RockDome { x: dm.x * S, z: dm.z * S, r: dm.r * S, top: dm.top * S, seed: dm.seed, blocky: dm.blocky }).collect();
+        Terrain { everest: p(full.everest), helens: p(full.helens), bridge, city, outpost, terraces, oases, needles, rock_domes, full }
     }
 
     /// The generator's full-size world (for tools that check it).
@@ -184,6 +186,15 @@ mod tests {
         // the deck keeps its width; the bridge is half as long, and so is its city
         assert_eq!(t.bridge.half_w, t.full().bridge.half_w);
         assert!((t.bridge.half_len - t.full().bridge.half_len * 0.5).abs() < 1e-9);
+        assert_eq!(t.rock_domes.len(), t.full().rock_domes.len());
+        assert!(t.rock_domes.iter().zip(&t.full().rock_domes).all(|(half, full)| {
+            half.x == full.x * S
+                && half.z == full.z * S
+                && half.r == full.r * S
+                && half.top == full.top * S
+                && half.seed == full.seed
+                && half.blocky == full.blocky
+        }));
         let (n, nf) = (t.city.len() as f64, t.full().city.len() as f64);
         assert!(n > nf * 0.4 && n < nf * 0.6, "{n} houses (full size {nf})");
         assert!(t.city.iter().all(|l| t.bridge.deck_at(l.x, l.z).is_some()));

@@ -1,8 +1,9 @@
 //! Landforms and landmarks placed by design (first pass, from the
 //! designer's picks after a map review): two tablelands that link regions,
-//! oases in the Northeast's dune sea, the Needles off the South coast, the
-//! Terrace Lakes stepping down in waterfalls in the Northwest, and a ruined
-//! outpost on the Bridge City's Southeast approach. All in world metres.
+//! oases in the Northeast's dune sea, rock domes in the Southwest, the
+//! Needles off the South coast, the Terrace Lakes stepping down in waterfalls
+//! in the Northwest, and a ruined outpost on the Bridge City's Southeast
+//! approach. All in world metres.
 
 use super::noise::{sm, Noise};
 
@@ -44,6 +45,37 @@ impl Tableland {
     /// How much of the tableland's flat top a spot is on (0–1).
     pub fn on_top(&self, wx: f64, wz: f64) -> f64 {
         sm(self.r * 1.1, self.r * 0.85, (wx - self.x).hypot(wz - self.z))
+    }
+}
+
+/// A steep-sided rock dome rising from the Southwest grasslands.
+pub struct RockDome {
+    pub x: f64,
+    pub z: f64,
+    pub r: f64,
+    pub top: f64,
+    pub seed: f64,
+    pub blocky: f64,
+}
+
+impl RockDome {
+    pub fn lift(&self, n: &Noise, wx: f64, wz: f64, h: f64) -> f64 {
+        let (dx, dz) = (wx - self.x, wz - self.z);
+        let d = dx.hypot(dz);
+        if d > self.r * 1.25 {
+            return h;
+        }
+        let a = dz.atan2(dx);
+        let edge = self.r * (1.0 + 0.14 * n.n2(a.cos() * 1.7 + self.seed, a.sin() * 1.7 - self.seed));
+        let t = (d / edge).clamp(0.0, 1.0);
+        let rounded = sm(1.0, 0.58, t);
+        let stepped = (rounded * 5.0).floor() / 5.0;
+        let profile = lerp(rounded, stepped, self.blocky.clamp(0.0, 1.0));
+        if self.top > h {
+            h + (self.top - h) * profile
+        } else {
+            h
+        }
     }
 }
 
@@ -337,6 +369,20 @@ impl Outpost {
 mod tests {
     use super::*;
     use crate::worldgen::noise::Rng;
+
+    #[test]
+    fn rock_domes_only_raise_and_blockiness_steps_the_slope() {
+        let mut rng = Rng::new(7);
+        let n = Noise::new(&mut rng);
+        let dome = RockDome { x: 0.0, z: 0.0, r: 100.0, top: 280.0, seed: 3.0, blocky: 0.0 };
+        assert_eq!(dome.lift(&n, 0.0, 0.0, 10.0), 280.0);
+        assert_eq!(dome.lift(&n, 130.0, 0.0, 10.0), 10.0);
+        assert_eq!(dome.lift(&n, 0.0, 0.0, 300.0), 300.0);
+        let smooth = dome.lift(&n, 75.0, 0.0, 10.0);
+        let blocky = RockDome { blocky: 1.0, ..dome }.lift(&n, 75.0, 0.0, 10.0);
+        assert!(smooth >= 10.0 && blocky >= 10.0);
+        assert_ne!(smooth, blocky);
+    }
 
     #[test]
     fn terraces_step_down_into_each_other() {
