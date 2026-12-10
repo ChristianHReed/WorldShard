@@ -1,0 +1,87 @@
+[1m[92m   Compiling[0m worldshard v0.1.0 (/home/runner/work/WorldShard/WorldShard)
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 9.52s
+[1m[92m     Running[0m unittests src/lib.rs (target/release/build/worldshard/515893d76971c267/out/worldshard-515893d76971c267)
+
+running 67 tests
+test breakage::tests::height_grid_is_bilinear_and_clamped ... ok
+test breakage::tests::texture_colours_repeat_and_skip_cut_outs ... ok
+test breakage::tests::tools_cut_their_own_stuff_best_and_hands_work_slowest ... ok
+test breakage::tests::many_colours_never_make_black_cuts ... ok
+test breakage::tests::a_prop_is_picked_broken_and_drawn_by_parts ... ok
+test bridge::tests::bridge_is_built ... ok
+test breakage::tests::a_patch_of_ground_matches_the_terrain_and_digs_into_soil ... ok
+test city::tests::city_fills_the_deck_without_overlaps ... ok
+test fluid::tests::a_trench_dug_just_into_the_shallows_fills ... ok
+test fluid::tests::a_hole_dug_from_the_shore_fills_from_the_whole_sea ... ok
+test fluid::tests::a_river_keeps_flowing_and_fills_a_side_channel ... ok
+test fluid::tests::zone_snaps_and_measures_off_centre ... ok
+test fluid::tests::moving_the_zone_keeps_what_moved_and_rock_has_faces ... ok
+test lod::tests::ancestry ... ok
+test lod::tests::high_flight_is_coarse ... ok
+test lod::tests::selection_tiles_the_ground_once ... ok
+test landmarks::tests::landmarks_are_built ... ok
+test fluid::tests::waves_come_in_gently_and_wash_up_the_beach ... ok
+test maptiles::tests::keys_round_trip ... ok
+test maptiles::tests::grid_names_squares ... ok
+test fluid::tests::lava_runs_slowly_and_hardens_where_it_meets_water ... ok
+test maptiles::tests::close_up_shows_the_bridge_city ... ok
+test meshgen::tests::icosphere_faces ... ok
+test maptiles::tests::whole_world_shows_island_sea_and_cloud ... ok
+test meshgen::tests::model_table_matches_indexes ... ok
+test meshgen::tests::canyon_and_bridge_city ... ok
+test meshgen::tests::chunks_props_and_grass_at_spawn ... ok
+test save::tests::moves_full_size_saves ... ok
+test save::tests::reads_prototype_quick_save ... ok
+test save::tests::rejects_other_files ... ok
+test save::tests::round_trip ... ok
+test sky::tests::a_day_lasts_an_hour_with_a_short_night ... ok
+test sky::tests::clock ... ok
+test sky::tests::noon_is_bright_midnight_is_dark ... ok
+test meshgen::tests::ocean_chunk_is_one_square ... ok
+test places::tests::every_region_has_a_place_on_dry_land ... ok
+test tiles::tests::stamp_changes_only_on_crossing_turning_or_climbing ... ok
+test tiles::tests::view_cone_matches_the_way_the_player_faces ... ok
+test voxel::tests::built_wall_keeps_its_stud_bays_like_the_js_engine ... ok
+test voxel::tests::cells_with_a_cave_match_the_js_engine ... ok
+test voxel::tests::chunks_fly_settle_shatter_and_fade ... ok
+test meshgen::tests::load_sets_cover_what_grows ... ok
+test voxel::tests::hut_solid_fill_placement_beyond_and_carve_match_the_js_engine ... ok
+test voxel::tests::extra_floats_ride_along_cuts_and_caps_say_no_texture ... ok
+test voxel::tests::pole_voxels_faces_and_blow_match_the_js_engine ... ok
+test voxel::tests::pieces_keep_their_tag_and_can_be_picked_up ... ok
+test voxel::water::tests::films_gather_and_run_off_like_the_engine ... ok
+test voxel::tests::tree_shell_breaks_and_falls_like_the_js_engine ... ok
+test voxel::water::tests::pond_trench_and_block_match_the_engine ... ok
+test voxel::water::tests::water_falls_off_a_shelf_like_the_engine ... ok
+test worldgen::features::tests::dry_creek_only_lowers_its_meandering_channel ... ok
+test worldgen::features::tests::natural_arch_raises_pillars_but_keeps_its_gap_open ... ok
+test worldgen::features::tests::plateau_edge_carves_a_limited_sharp_drop ... ok
+test worldgen::features::tests::rock_domes_only_raise_and_blockiness_steps_the_slope ... ok
+test worldgen::features::tests::sinkhole_oasis_has_a_deep_pool_and_green_rim ... ok
+test worldgen::features::tests::terraces_step_down_into_each_other ... ok
+test tiles::tests::horizon_hides_ground_behind_a_ridge ... ok
+test tiles::tests::selection_covers_once_and_saves_work ... ok
+test world::tests::half_size_world ... ok
+test worldgen::terrain::tests::everest_shades_the_land_behind_it ... ok
+test worldgen::terrain::tests::northeast_sinkholes_and_arch_are_landmarks_on_land ... ok
+test worldgen::terrain::tests::range_peaks_just_under_the_giants ... ok
+test worldgen::terrain::tests::sea_out_to_the_cloudwall ... ok
+test worldgen::terrain::tests::southwest_creek_and_plateau_fall_are_placed_on_land ... ok
+test worldgen::terrain::tests::southwest_rock_domes_are_placed_on_southwest_land ... ok
+test worldgen::terrain::tests::peaks_have_their_heights ... ok
+test worldgen::terrain::tests::island_area_matches_australia ... ok
+
+test result: ok. 67 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.35s
+
+[1m[92m     Running[0m unittests src/bin/mapgen.rs (target/release/build/worldshard/ccac6e577c54baba/out/mapgen-ccac6e577c54baba)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m   Doc-tests[0m worldshard
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

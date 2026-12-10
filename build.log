@@ -1,0 +1,355 @@
+[1m[92m    Updating[0m crates.io index
+[1m[92m     Locking[0m 531 packages to highest compatible versions
+[1m[92m      Adding[0m getrandom v0.2.17 [1m[33m(available: v0.4.4)[0m
+[1m[92m      Adding[0m getrandom v0.3.4 [1m[33m(available: v0.4.4)[0m
+[1m[92m Downloading[0m crates ...
+[1m[92m  Downloaded[0m cpufeatures v0.3.2
+[1m[92m  Downloaded[0m rand v0.10.5
+[1m[92m  Downloaded[0m serde v1.0.230
+[1m[92m  Downloaded[0m serde_derive v1.0.230
+[1m[92m  Downloaded[0m serde_core v1.0.230
+[1m[92m  Downloaded[0m unicode-segmentation v1.14.0
+[1m[92m   Compiling[0m serde_core v1.0.230
+[1m[92m   Compiling[0m serde v1.0.230
+[1m[92m   Compiling[0m serde_derive v1.0.230
+[1m[92m   Compiling[0m unicode-segmentation v1.14.0
+[1m[92m   Compiling[0m rand v0.10.5
+[1m[92m   Compiling[0m convert_case v0.10.0
+[1m[92m   Compiling[0m derive_more-impl v2.1.1
+[1m[92m   Compiling[0m rand_distr v0.6.0
+[1m[92m   Compiling[0m worldshard v0.1.0 (/home/runner/work/WorldShard/WorldShard)
+[1m[92m   Compiling[0m bitflags v2.13.2
+[1m[92m   Compiling[0m indexmap v2.14.2
+[1m[92m   Compiling[0m hashbrown v0.16.1
+[1m[92m   Compiling[0m naga-types v30.0.2
+[1m[92m   Compiling[0m wgpu-types v30.0.2
+[1m[92m   Compiling[0m derive_more v2.1.1
+[1m[92m   Compiling[0m bevy_platform v0.20.1
+[1m[92m   Compiling[0m smol_str v0.2.2
+[1m[92m   Compiling[0m uuid v1.29.3
+[1m[92m   Compiling[0m glam v0.33.12
+[1m[92m   Compiling[0m bevy_utils v0.20.1
+[1m[92m   Compiling[0m erased-serde v0.4.11
+[1m[92m   Compiling[0m bevy_tasks v0.20.1
+[1m[92m   Compiling[0m half v2.7.1
+[1m[92m   Compiling[0m ron v0.12.3
+[1m[92m   Compiling[0m png v0.18.1
+[1m[92m   Compiling[0m ktx2 v0.5.0
+[1m[92m   Compiling[0m image v0.25.10
+[1m[92m   Compiling[0m wgsl-types v0.6.0
+[1m[92m   Compiling[0m naga v30.0.2
+[1m[92m   Compiling[0m bevy_reflect v0.20.1
+[1m[92m   Compiling[0m hexasphere v19.0.0
+[1m[92m   Compiling[0m serde_spanned v1.1.3
+[1m[92m   Compiling[0m toml_datetime v1.1.3+spec-1.1.0
+[1m[92m   Compiling[0m toml v1.2.3+spec-1.1.0
+[1m[92m   Compiling[0m wgsl-parse v0.6.0
+[1m[92m   Compiling[0m harfrust v0.12.0
+[1m[92m   Compiling[0m bevy_ecs v0.20.1
+[1m[92m   Compiling[0m bevy_math v0.20.1
+[1m[92m   Compiling[0m bevy_curve v0.20.1
+[1m[92m   Compiling[0m bevy_shape v0.20.1
+[1m[92m   Compiling[0m bevy_color v0.20.1
+[1m[92m   Compiling[0m wgpu-naga-bridge v30.0.2
+[1m[92m   Compiling[0m wgpu-hal v30.0.2
+[1m[92m   Compiling[0m wesl v0.6.0
+[1m[92m   Compiling[0m bevy_app v0.20.1
+[1m[92m   Compiling[0m bevy_time v0.20.1
+[1m[92m   Compiling[0m bevy_diagnostic v0.20.1
+[1m[92m   Compiling[0m bevy_asset v0.20.1
+[1m[92m   Compiling[0m bevy_transform v0.20.1
+[1m[92m   Compiling[0m bevy_input v0.20.1
+[1m[92m   Compiling[0m bevy_mesh v0.20.1
+[1m[92m   Compiling[0m bevy_image v0.20.1
+[1m[92m   Compiling[0m bevy_window v0.20.1
+[1m[92m   Compiling[0m bevy_camera v0.20.1
+[1m[92m   Compiling[0m bevy_log v0.20.1
+[1m[92m   Compiling[0m bevy_shader v0.20.1
+[1m[92m   Compiling[0m wgpu-core-deps-wasm v30.0.2
+[1m[92m   Compiling[0m wgpu-core v30.0.2
+[1m[92m   Compiling[0m bevy_material v0.20.1
+[1m[92m   Compiling[0m bevy_extract v0.20.1
+[1m[92m   Compiling[0m wgpu v30.0.2
+[1m[92m   Compiling[0m bevy_light v0.20.1
+[1m[92m   Compiling[0m bevy_clipboard v0.20.1
+[1m[92m   Compiling[0m parley v0.11.1
+[1m[92m   Compiling[0m accesskit v0.24.1
+[1m[92m   Compiling[0m weak-table v0.4.0
+[1m[92m   Compiling[0m bevy_render v0.20.1
+[1m[92m   Compiling[0m bevy_text v0.20.1
+[1m[92m   Compiling[0m serde_json v1.0.157
+[1m[92m   Compiling[0m gltf-json v1.4.1
+[1m[92m   Compiling[0m bevy_sprite v0.20.1
+[1m[92m   Compiling[0m bevy_core_pipeline v0.20.1
+[1m[92m   Compiling[0m bevy_a11y v0.20.1
+[1m[92m   Compiling[0m bevy_input_focus v0.20.1
+[1m[92m   Compiling[0m gltf v1.4.1
+[1m[92m   Compiling[0m bevy_world_serialization v0.20.1
+[1m[92m   Compiling[0m winit v0.30.13
+[1m[92m   Compiling[0m accesskit_winit v0.33.2
+[1m[92m   Compiling[0m bevy_gltf v0.20.1
+[1m[92m   Compiling[0m bevy_sprite_render v0.20.1
+[1m[92m   Compiling[0m bevy_ui v0.20.1
+[1m[92m   Compiling[0m bevy_pbr v0.20.1
+[1m[92m   Compiling[0m bevy_ui_render v0.20.1
+[1m[92m   Compiling[0m bevy_winit v0.20.1
+[1m[92m   Compiling[0m bevy_internal v0.20.1
+[1m[92m   Compiling[0m bevy v0.20.1
+[1m[92m   Compiling[0m worldshard-game v0.1.0 (/home/runner/work/WorldShard/WorldShard/game)
+[1m[33mwarning[0m[1m: unused import: `bevy::camera::primitives::Aabb`[0m
+  [1m[94m--> [0msrc/water.rs:13:5
+   [1m[94m|[0m
+[1m[94m13[0m [1m[94m|[0m use bevy::camera::primitives::Aabb;
+   [1m[94m|[0m     [1m[33m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+   [1m[94m|[0m
+   [1m[94m= [0m[1mnote[0m: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/main.rs:885:17
+    [1m[94m|[0m
+[1m[94m885[0m [1m[94m|[0m                 Interaction::None,
+    [1m[94m|[0m                 [1m[33m^^^^^^^^^^^[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mnote[0m: `#[warn(deprecated)]` on by default
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/main.rs:950:22
+    [1m[94m|[0m
+[1m[94m950[0m [1m[94m|[0m     buttons: Query<(&Interaction, &FlyButton)>,
+    [1m[94m|[0m                      [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/main.rs:951:26
+    [1m[94m|[0m
+[1m[94m951[0m [1m[94m|[0m     pressed_now: Query<(&Interaction, &FlyButton), Changed<Interaction>>,
+    [1m[94m|[0m                          [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/main.rs:951:60
+    [1m[94m|[0m
+[1m[94m951[0m [1m[94m|[0m     pressed_now: Query<(&Interaction, &FlyButton), Changed<Interaction>>,
+    [1m[94m|[0m                                                            [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/main.rs:964:18
+    [1m[94m|[0m
+[1m[94m964[0m [1m[94m|[0m         if *i == Interaction::Pressed {
+    [1m[94m|[0m                  [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/main.rs:973:18
+    [1m[94m|[0m
+[1m[94m973[0m [1m[94m|[0m         if *i == Interaction::Pressed {
+    [1m[94m|[0m                  [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/main.rs:993:53
+    [1m[94m|[0m
+[1m[94m993[0m [1m[94m|[0m     let ui_busy = buttons.iter().any(|(i, _)| *i != Interaction::None);
+    [1m[94m|[0m                                                     [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/breaking.rs:252:16
+    [1m[94m|[0m
+[1m[94m252[0m [1m[94m|[0m     ui: Query<&Interaction>,
+    [1m[94m|[0m                [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/breaking.rs:253:22
+    [1m[94m|[0m
+[1m[94m253[0m [1m[94m|[0m     pressed: Query<(&Interaction, &FlyButton), Changed<Interaction>>,
+    [1m[94m|[0m                      [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/breaking.rs:253:56
+    [1m[94m|[0m
+[1m[94m253[0m [1m[94m|[0m     pressed: Query<(&Interaction, &FlyButton), Changed<Interaction>>,
+    [1m[94m|[0m                                                        [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/breaking.rs:258:18
+    [1m[94m|[0m
+[1m[94m258[0m [1m[94m|[0m         if *i == Interaction::Pressed && *b == FlyButton::Break {
+    [1m[94m|[0m                  [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/breaking.rs:261:18
+    [1m[94m|[0m
+[1m[94m261[0m [1m[94m|[0m         if *i == Interaction::Pressed && *b == FlyButton::Tool {
+    [1m[94m|[0m                  [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/breaking.rs:272:43
+    [1m[94m|[0m
+[1m[94m272[0m [1m[94m|[0m     let ui_busy = ui.iter().any(|i| *i != Interaction::None);
+    [1m[94m|[0m                                           [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: unused variable: `asset_server`[0m
+   [1m[94m--> [0msrc/main.rs:611:5
+    [1m[94m|[0m
+[1m[94m611[0m [1m[94m|[0m     asset_server: Res<AssetServer>,
+    [1m[94m|[0m     [1m[33m^^^^^^^^^^^^[0m [1m[33mhelp: if this is intentional, prefix it with an underscore: `_asset_server`[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mnote[0m: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+[1m[33mwarning[0m: `worldshard-game` (bin "worldshard-game") generated 15 warnings (run `cargo fix --bin "worldshard-game" -p worldshard-game` to apply 2 suggestions)
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 6m 34s
+[1m[92m   Compiling[0m wgpu-types v30.0.2
+[1m[92m   Compiling[0m winit v0.30.13
+[1m[92m   Compiling[0m accesskit_winit v0.33.2
+[1m[92m   Compiling[0m bevy_reflect v0.20.1
+[1m[92m   Compiling[0m wgpu v30.0.2
+[1m[92m   Compiling[0m bevy_ecs v0.20.1
+[1m[92m   Compiling[0m bevy_math v0.20.1
+[1m[92m   Compiling[0m bevy_curve v0.20.1
+[1m[92m   Compiling[0m bevy_shape v0.20.1
+[1m[92m   Compiling[0m bevy_color v0.20.1
+[1m[92m   Compiling[0m bevy_app v0.20.1
+[1m[92m   Compiling[0m bevy_time v0.20.1
+[1m[92m   Compiling[0m bevy_transform v0.20.1
+[1m[92m   Compiling[0m bevy_diagnostic v0.20.1
+[1m[92m   Compiling[0m bevy_asset v0.20.1
+[1m[92m   Compiling[0m bevy_input v0.20.1
+[1m[92m   Compiling[0m bevy_log v0.20.1
+[1m[92m   Compiling[0m bevy_clipboard v0.20.1
+[1m[92m   Compiling[0m bevy_a11y v0.20.1
+[1m[92m   Compiling[0m bevy_window v0.20.1
+[1m[92m   Compiling[0m bevy_image v0.20.1
+[1m[92m   Compiling[0m bevy_mesh v0.20.1
+[1m[92m   Compiling[0m bevy_shader v0.20.1
+[1m[92m   Compiling[0m bevy_text v0.20.1
+[1m[92m   Compiling[0m bevy_camera v0.20.1
+[1m[92m   Compiling[0m bevy_material v0.20.1
+[1m[92m   Compiling[0m bevy_extract v0.20.1
+[1m[92m   Compiling[0m bevy_light v0.20.1
+[1m[92m   Compiling[0m bevy_render v0.20.1
+[1m[92m   Compiling[0m bevy_input_focus v0.20.1
+[1m[92m   Compiling[0m bevy_sprite v0.20.1
+[1m[92m   Compiling[0m bevy_world_serialization v0.20.1
+[1m[92m   Compiling[0m bevy_gltf v0.20.1
+[1m[92m   Compiling[0m bevy_ui v0.20.1
+[1m[92m   Compiling[0m bevy_core_pipeline v0.20.1
+[1m[92m   Compiling[0m bevy_sprite_render v0.20.1
+[1m[92m   Compiling[0m bevy_ui_render v0.20.1
+[1m[92m   Compiling[0m bevy_pbr v0.20.1
+[1m[92m   Compiling[0m bevy_winit v0.20.1
+[1m[92m   Compiling[0m bevy_internal v0.20.1
+[1m[92m   Compiling[0m bevy v0.20.1
+[1m[92m   Compiling[0m worldshard-game v0.1.0 (/home/runner/work/WorldShard/WorldShard/game)
+[1m[33mwarning[0m[1m: unused import: `bevy::camera::primitives::Aabb`[0m
+  [1m[94m--> [0msrc/water.rs:13:5
+   [1m[94m|[0m
+[1m[94m13[0m [1m[94m|[0m use bevy::camera::primitives::Aabb;
+   [1m[94m|[0m     [1m[33m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+   [1m[94m|[0m
+   [1m[94m= [0m[1mnote[0m: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/main.rs:885:17
+    [1m[94m|[0m
+[1m[94m885[0m [1m[94m|[0m                 Interaction::None,
+    [1m[94m|[0m                 [1m[33m^^^^^^^^^^^[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mnote[0m: `#[warn(deprecated)]` on by default
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/main.rs:950:22
+    [1m[94m|[0m
+[1m[94m950[0m [1m[94m|[0m     buttons: Query<(&Interaction, &FlyButton)>,
+    [1m[94m|[0m                      [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/main.rs:951:26
+    [1m[94m|[0m
+[1m[94m951[0m [1m[94m|[0m     pressed_now: Query<(&Interaction, &FlyButton), Changed<Interaction>>,
+    [1m[94m|[0m                          [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/main.rs:951:60
+    [1m[94m|[0m
+[1m[94m951[0m [1m[94m|[0m     pressed_now: Query<(&Interaction, &FlyButton), Changed<Interaction>>,
+    [1m[94m|[0m                                                            [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/main.rs:964:18
+    [1m[94m|[0m
+[1m[94m964[0m [1m[94m|[0m         if *i == Interaction::Pressed {
+    [1m[94m|[0m                  [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/main.rs:973:18
+    [1m[94m|[0m
+[1m[94m973[0m [1m[94m|[0m         if *i == Interaction::Pressed {
+    [1m[94m|[0m                  [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/main.rs:993:53
+    [1m[94m|[0m
+[1m[94m993[0m [1m[94m|[0m     let ui_busy = buttons.iter().any(|(i, _)| *i != Interaction::None);
+    [1m[94m|[0m                                                     [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/breaking.rs:252:16
+    [1m[94m|[0m
+[1m[94m252[0m [1m[94m|[0m     ui: Query<&Interaction>,
+    [1m[94m|[0m                [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/breaking.rs:253:22
+    [1m[94m|[0m
+[1m[94m253[0m [1m[94m|[0m     pressed: Query<(&Interaction, &FlyButton), Changed<Interaction>>,
+    [1m[94m|[0m                      [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/breaking.rs:253:56
+    [1m[94m|[0m
+[1m[94m253[0m [1m[94m|[0m     pressed: Query<(&Interaction, &FlyButton), Changed<Interaction>>,
+    [1m[94m|[0m                                                        [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/breaking.rs:258:18
+    [1m[94m|[0m
+[1m[94m258[0m [1m[94m|[0m         if *i == Interaction::Pressed && *b == FlyButton::Break {
+    [1m[94m|[0m                  [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/breaking.rs:261:18
+    [1m[94m|[0m
+[1m[94m261[0m [1m[94m|[0m         if *i == Interaction::Pressed && *b == FlyButton::Tool {
+    [1m[94m|[0m                  [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/breaking.rs:272:43
+    [1m[94m|[0m
+[1m[94m272[0m [1m[94m|[0m     let ui_busy = ui.iter().any(|i| *i != Interaction::None);
+    [1m[94m|[0m                                           [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: unused variable: `asset_server`[0m
+   [1m[94m--> [0msrc/main.rs:611:5
+    [1m[94m|[0m
+[1m[94m611[0m [1m[94m|[0m     asset_server: Res<AssetServer>,
+    [1m[94m|[0m     [1m[33m^^^^^^^^^^^^[0m [1m[33mhelp: if this is intentional, prefix it with an underscore: `_asset_server`[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mnote[0m: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+[1m[33mwarning[0m: `worldshard-game` (bin "worldshard-game") generated 15 warnings (run `cargo fix --bin "worldshard-game" -p worldshard-game` to apply 2 suggestions)
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 5m 54s
+dist/worldshard_bg.wasm: 58524262 -> 25417547 bytes
+dist/worldshard_webgpu_bg.wasm: 56071856 -> 23532418 bytes
+gzipped dist/worldshard_bg.wasm bytes: 8210963
+gzipped dist/worldshard_webgpu_bg.wasm bytes: 7457728
+total 72944
+drwxr-xr-x  4 runner runner     4096 Dec 10 21:53 .
+drwxr-xr-x 11 runner runner     4096 Dec 10 21:51 ..
+-rw-r--r--  1 runner runner        0 Dec 10 21:53 .nojekyll
+drwxr-xr-x  5 runner runner     4096 Dec 10 21:53 assets
+drwxr-xr-x  2 runner runner     4096 Dec 10 21:53 icons
+-rw-r--r--  1 runner runner    67485 Dec 10 21:53 index.html
+-rw-r--r--  1 runner runner      662 Dec 10 21:53 manifest.webmanifest
+-rw-r--r--  1 runner runner      113 Dec 10 21:53 wasm-parts.json
+-rw-r--r--  1 runner runner   105645 Dec 10 21:51 worldshard.js
+-rw-r--r--  1 runner runner 15000000 Dec 10 21:53 worldshard_bg.part0.wasm
+-rw-r--r--  1 runner runner 10417547 Dec 10 21:53 worldshard_bg.part1.wasm
+-rw-r--r--  1 runner runner 25417547 Dec 10 21:52 worldshard_bg.wasm
+-rw-r--r--  1 runner runner   113242 Dec 10 21:51 worldshard_webgpu.js
+-rw-r--r--  1 runner runner 23532418 Dec 10 21:53 worldshard_webgpu_bg.wasm
