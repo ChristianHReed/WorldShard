@@ -7,7 +7,7 @@
 //! World space: metres, +x east, +z south, y up, island centre at (0, 0).
 
 use super::borders::{BorderPath, BridgeSite, Canyon, River, ABUTMENT_BLEND, ABUTMENT_R, DECK_HALF_W};
-use super::features::{needle_height, Needle, Oasis, Outpost, RockDome, Tableland, Terraces};
+use super::features::{needle_height, DryCreek, Needle, Oasis, Outpost, PlateauEdge, RockDome, Tableland, Terraces};
 use super::island::*;
 use super::noise::{angd, lerp, sm, Rng};
 
@@ -404,10 +404,12 @@ pub struct Terrain {
     pub bridge: BridgeSite,
     /// The bridge city's buildings, sorted along the deck.
     pub city: Vec<crate::city::Lot>,
-    /// Tablelands, Southwest rock domes, oases, the Needles, the Terrace
-    /// Lakes and the ruined outpost (see `features.rs`).
+    /// Tablelands, Southwest landforms, oases, the Needles, the Terrace Lakes
+    /// and the ruined outpost (see `features.rs`).
     pub tablelands: Vec<Tableland>,
     pub rock_domes: Vec<RockDome>,
+    pub dry_creeks: Vec<DryCreek>,
+    pub plateau_edge: Option<PlateauEdge>,
     pub oases: Vec<Oasis>,
     pub needles: Vec<Needle>,
     pub terraces: Option<Terraces>,
@@ -448,6 +450,8 @@ impl Terrain {
             city: Vec::new(),
             tablelands: Vec::new(),
             rock_domes: Vec::new(),
+            dry_creeks: Vec::new(),
+            plateau_edge: None,
             oases: Vec::new(),
             needles: Vec::new(),
             terraces: None,
@@ -622,6 +626,45 @@ impl Terrain {
             let blockiness = (blocky + (rd_rng.next() - 0.5) * 0.12).clamp(0.0, 1.0);
             t.rock_domes.push(RockDome { x, z, r: radius * size, top: top * height, seed: rd_rng.next() * 100.0, blocky: blockiness });
         }
+        // The primary dry creek starts in the inner Southwest, crosses the
+        // starting grasslands, and bends toward the coast.
+        let creek_map = [
+            (150.0, 185.0),
+            (146.0, 202.0),
+            (151.0, 220.0),
+            (150.0, 235.0),
+            (157.0, 250.0),
+            (164.0, 274.0),
+            (160.0, 298.0),
+            (152.0, 321.0),
+            (149.0, 344.0),
+            (156.0, 366.0),
+        ];
+        let creek_points = creek_map
+            .iter()
+            .map(|&(deg, r)| {
+                let (mx, my) = pol(deg, r);
+                to_world(mx, my)
+            })
+            .collect();
+        t.dry_creeks.push(DryCreek::new(creek_points, 30.0, 5.5, 31.7));
+
+        // A short scarp beside the starting approach; its lower side faces
+        // southwest and drops toward the creek.
+        let (mx, my) = pol(150.0, 232.0);
+        let (cx, cz) = to_world(mx, my);
+        let a = 150.0_f64.to_radians();
+        let tangent = (-a.sin(), a.cos());
+        let half_len = 7_000.0;
+        t.plateau_edge = Some(PlateauEdge {
+            start: (cx - tangent.0 * half_len, cz - tangent.1 * half_len),
+            end: (cx + tangent.0 * half_len, cz + tangent.1 * half_len),
+            downhill: (a.cos(), a.sin()),
+            drop: 240.0,
+            reach: 7_000.0,
+            cliff_width: 180.0,
+            seed: 8.3,
+        });
         // the Terrace Lakes: on low Northwest ground clear of its big lakes,
         // stepping down away from the North's range
         'find: for deg in (196..=234).rev().step_by(3) {
@@ -1000,6 +1043,12 @@ impl Terrain {
             if let Some((d, s)) = rv.locate(n, wx, wz, p.r) {
                 h = rv.cut(h, d, s);
             }
+        }
+        if let Some(edge) = &self.plateau_edge {
+            h = edge.lower(n, wx, wz, h);
+        }
+        for creek in &self.dry_creeks {
+            h = creek.lower(n, wx, wz, h);
         }
         h
     }
@@ -1641,6 +1690,32 @@ mod tests {
             let ring = t.height(dome.x + dome.r * 2.2, dome.z);
             assert!(h > ring + 100.0, "dome at {},{} rises from {ring} to {h}", dome.x, dome.z);
         }
+    }
+
+    #[test]
+    fn southwest_creek_and_plateau_fall_are_placed_on_land() {
+        let t = Terrain::new();
+        assert_eq!(t.dry_creeks.len(), 1);
+        let creek = &t.dry_creeks[0];
+        assert!((15.0..=40.0).contains(&creek.width));
+        assert!((2.0..=8.0).contains(&creek.depth));
+        for &(x, z) in &creek.points {
+            let p = t.map_pt(x, z);
+            let mut weights = [0.0; 6];
+            t.island.region_weights(p.deg, p.x, p.y, &mut weights);
+            assert!(t.island.land_at(p.x, p.y) > 0.0, "creek point at {x},{z} is not on land");
+            assert!(weights[4] > 0.7, "creek point at {x},{z} is not in the Southwest");
+        }
+
+        let edge = t.plateau_edge.as_ref().unwrap();
+        let mid = ((edge.start.0 + edge.end.0) * 0.5, (edge.start.1 + edge.end.1) * 0.5);
+        let high = (mid.0 - edge.downhill.0 * 500.0, mid.1 - edge.downhill.1 * 500.0);
+        let low = (mid.0 + edge.downhill.0 * 500.0, mid.1 + edge.downhill.1 * 500.0);
+        let p = t.map_pt(mid.0, mid.1);
+        let mut weights = [0.0; 6];
+        t.island.region_weights(p.deg, p.x, p.y, &mut weights);
+        assert!(t.island.land_at(p.x, p.y) > 0.0 && weights[4] > 0.7);
+        assert!(t.height(high.0, high.1) > t.height(low.0, low.1) + 150.0);
     }
 
     #[test]

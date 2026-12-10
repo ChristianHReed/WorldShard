@@ -1,9 +1,9 @@
 //! Landforms and landmarks placed by design (first pass, from the
 //! designer's picks after a map review): two tablelands that link regions,
-//! oases in the Northeast's dune sea, rock domes in the Southwest, the
-//! Needles off the South coast, the Terrace Lakes stepping down in waterfalls
-//! in the Northwest, and a ruined outpost on the Bridge City's Southeast
-//! approach. All in world metres.
+//! oases in the Northeast's dune sea, rock domes, a plateau scarp and a dry
+//! creek in the Southwest, the Needles off the South coast, the Terrace Lakes
+//! stepping down in waterfalls in the Northwest, and a ruined outpost on the
+//! Bridge City's Southeast approach. All in world metres.
 
 use super::noise::{sm, Noise};
 
@@ -76,6 +76,101 @@ impl RockDome {
         } else {
             h
         }
+    }
+}
+
+/// A meandering dry channel cut into the Southwest grasslands.
+pub struct DryCreek {
+    pub points: Vec<(f64, f64)>,
+    /// Full channel width, in metres.
+    pub width: f64,
+    /// Maximum depth below the surrounding ground, in metres.
+    pub depth: f64,
+    pub seed: f64,
+    bounds: Option<(f64, f64, f64, f64)>,
+}
+
+impl DryCreek {
+    pub fn new(points: Vec<(f64, f64)>, width: f64, depth: f64, seed: f64) -> DryCreek {
+        let bounds: Option<(f64, f64, f64, f64)> = points.iter().fold(None, |bounds, &(x, z)| {
+            Some(match bounds {
+                Some((min_x, min_z, max_x, max_z)) => (min_x.min(x), min_z.min(z), max_x.max(x), max_z.max(z)),
+                None => (x, z, x, z),
+            })
+        });
+        DryCreek { points, width, depth, seed, bounds }
+    }
+
+    /// Lower the ground within the channel; the banks fade back to the
+    /// unmodified terrain.
+    pub fn lower(&self, n: &Noise, wx: f64, wz: f64, h: f64) -> f64 {
+        let Some((min_x, min_z, max_x, max_z)) = self.bounds else {
+            return h;
+        };
+        let margin = self.width.max(0.0);
+        if wx < min_x - margin || wx > max_x + margin || wz < min_z - margin || wz > max_z + margin || self.points.len() < 2 {
+            return h;
+        }
+
+        let mut nearest = f64::MAX;
+        for pair in self.points.windows(2) {
+            let (ax, az) = pair[0];
+            let (dx, dz) = (pair[1].0 - ax, pair[1].1 - az);
+            let len2 = dx * dx + dz * dz;
+            if len2 <= 1e-9 {
+                continue;
+            }
+            let t = (((wx - ax) * dx + (wz - az) * dz) / len2).clamp(0.0, 1.0);
+            nearest = nearest.min((wx - ax - dx * t).hypot(wz - az - dz * t));
+        }
+
+        let bank = 0.5 * self.width.max(0.0) * (1.0 + 0.18 * n.n2(wx / 110.0 + self.seed, wz / 110.0 - self.seed));
+        if bank <= 0.0 || nearest >= bank {
+            return h;
+        }
+        let cut = self.depth.max(0.0) * (1.0 - sm(0.55, 1.0, nearest / bank));
+        h - cut
+    }
+}
+
+/// A short, noise-wandered plateau edge with a steep drop on its lower side.
+pub struct PlateauEdge {
+    pub start: (f64, f64),
+    pub end: (f64, f64),
+    /// Unit direction from the high side toward the lowered side.
+    pub downhill: (f64, f64),
+    pub drop: f64,
+    /// How far the lowered bench reaches from the lip.
+    pub reach: f64,
+    /// Width of the sharp transition at the lip.
+    pub cliff_width: f64,
+    pub seed: f64,
+}
+
+impl PlateauEdge {
+    pub fn lower(&self, n: &Noise, wx: f64, wz: f64, h: f64) -> f64 {
+        let (dx, dz) = (self.end.0 - self.start.0, self.end.1 - self.start.1);
+        let len2 = dx * dx + dz * dz;
+        if len2 <= 1e-9 {
+            return h;
+        }
+        let t = (((wx - self.start.0) * dx + (wz - self.start.1) * dz) / len2).clamp(0.0, 1.0);
+        let end_fade = sm(0.0, 0.08, t) * (1.0 - sm(0.92, 1.0, t));
+        if end_fade <= 0.0 {
+            return h;
+        }
+
+        let down_len = self.downhill.0.hypot(self.downhill.1);
+        if down_len <= 1e-9 {
+            return h;
+        }
+        let down = (self.downhill.0 / down_len, self.downhill.1 / down_len);
+        let side = (wx - self.start.0) * down.0 + (wz - self.start.1) * down.1;
+        let wobble = 260.0 * n.n2(t * 3.0 + self.seed, self.seed - 4.0);
+        let across = side - wobble;
+        let face = sm(-self.cliff_width * 0.5, self.cliff_width * 0.5, across);
+        let bench = 1.0 - sm(self.reach, self.reach + self.cliff_width * 8.0, across);
+        h - self.drop.max(0.0) * face * bench * end_fade
     }
 }
 
@@ -382,6 +477,38 @@ mod tests {
         let blocky = RockDome { blocky: 1.0, ..dome }.lift(&n, 75.0, 0.0, 10.0);
         assert!(smooth >= 10.0 && blocky >= 10.0);
         assert_ne!(smooth, blocky);
+    }
+
+    #[test]
+    fn dry_creek_only_lowers_its_meandering_channel() {
+        let mut rng = Rng::new(12);
+        let n = Noise::new(&mut rng);
+        let creek = DryCreek::new(vec![(0.0, 0.0), (100.0, 0.0), (150.0, 50.0)], 30.0, 6.0, 2.0);
+        let h = 40.0;
+        assert!((creek.lower(&n, 50.0, 0.0, h) - (h - 6.0)).abs() < 1e-9);
+        assert!(creek.lower(&n, 100.0, 0.0, h) <= h);
+        assert_eq!(creek.lower(&n, 50.0, 40.0, h), h);
+        assert_eq!(creek.lower(&n, 0.0, 0.0, -10.0), -16.0);
+    }
+
+    #[test]
+    fn plateau_edge_carves_a_limited_sharp_drop() {
+        let mut rng = Rng::new(13);
+        let n = Noise::new(&mut rng);
+        let edge = PlateauEdge {
+            start: (-5_000.0, 0.0),
+            end: (5_000.0, 0.0),
+            downhill: (0.0, 1.0),
+            drop: 180.0,
+            reach: 4_000.0,
+            cliff_width: 180.0,
+            seed: 3.0,
+        };
+        let h = 240.0;
+        assert_eq!(edge.lower(&n, 0.0, -1_000.0, h), h);
+        assert!(edge.lower(&n, 0.0, 500.0, h) < h - 170.0);
+        assert_eq!(edge.lower(&n, 0.0, 8_000.0, h), h);
+        assert!(edge.lower(&n, 0.0, 500.0, h) <= h);
     }
 
     #[test]

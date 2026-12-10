@@ -12,7 +12,7 @@
 
 use crate::city::Lot;
 use crate::worldgen::borders::BridgeSite;
-use crate::worldgen::features::{Fall, Needle, Oasis, Outpost, RockDome, TerraceLake, Terraces};
+use crate::worldgen::features::{DryCreek, Fall, Needle, Oasis, Outpost, PlateauEdge, RockDome, TerraceLake, Terraces};
 use crate::worldgen::terrain as full;
 pub use crate::worldgen::terrain::{Sample, ShadowPeak};
 
@@ -59,6 +59,8 @@ pub struct Terrain {
     pub oases: Vec<Oasis>,
     pub needles: Vec<Needle>,
     pub rock_domes: Vec<RockDome>,
+    pub dry_creeks: Vec<DryCreek>,
+    pub plateau_edge: Option<PlateauEdge>,
 }
 
 impl Default for Terrain {
@@ -97,7 +99,21 @@ impl Terrain {
         let oases = full.oases.iter().map(|o| Oasis { x: o.x * S, z: o.z * S, r: o.r * S, floor: o.floor * S }).collect();
         let needles = full.needles.iter().map(|n| Needle { x: n.x * S, z: n.z * S, r: n.r * S, top: n.top * S }).collect();
         let rock_domes = full.rock_domes.iter().map(|dm| RockDome { x: dm.x * S, z: dm.z * S, r: dm.r * S, top: dm.top * S, seed: dm.seed, blocky: dm.blocky }).collect();
-        Terrain { everest: p(full.everest), helens: p(full.helens), bridge, city, outpost, terraces, oases, needles, rock_domes, full }
+        let dry_creeks = full
+            .dry_creeks
+            .iter()
+            .map(|c| DryCreek::new(c.points.iter().copied().map(p).collect(), c.width * S, c.depth * S, c.seed))
+            .collect();
+        let plateau_edge = full.plateau_edge.as_ref().map(|e| PlateauEdge {
+            start: p(e.start),
+            end: p(e.end),
+            downhill: e.downhill,
+            drop: e.drop * S,
+            reach: e.reach * S,
+            cliff_width: e.cliff_width * S,
+            seed: e.seed,
+        });
+        Terrain { everest: p(full.everest), helens: p(full.helens), bridge, city, outpost, terraces, oases, needles, rock_domes, dry_creeks, plateau_edge, full }
     }
 
     /// The generator's full-size world (for tools that check it).
@@ -195,6 +211,22 @@ mod tests {
                 && half.seed == full.seed
                 && half.blocky == full.blocky
         }));
+        assert_eq!(t.dry_creeks.len(), t.full().dry_creeks.len());
+        assert!(t.dry_creeks.iter().zip(&t.full().dry_creeks).all(|(half, full)| {
+            half.points.iter().zip(&full.points).all(|(half, full)| half.0 == full.0 * S && half.1 == full.1 * S)
+                && half.width == full.width * S
+                && half.depth == full.depth * S
+                && half.seed == full.seed
+        }));
+        let edge = t.plateau_edge.as_ref().unwrap();
+        let full_edge = t.full().plateau_edge.as_ref().unwrap();
+        assert_eq!(edge.start, (full_edge.start.0 * S, full_edge.start.1 * S));
+        assert_eq!(edge.end, (full_edge.end.0 * S, full_edge.end.1 * S));
+        assert_eq!(edge.downhill, full_edge.downhill);
+        assert_eq!(edge.drop, full_edge.drop * S);
+        assert_eq!(edge.reach, full_edge.reach * S);
+        assert_eq!(edge.cliff_width, full_edge.cliff_width * S);
+        assert_eq!(edge.seed, full_edge.seed);
         let (n, nf) = (t.city.len() as f64, t.full().city.len() as f64);
         assert!(n > nf * 0.4 && n < nf * 0.6, "{n} houses (full size {nf})");
         assert!(t.city.iter().all(|l| t.bridge.deck_at(l.x, l.z).is_some()));
