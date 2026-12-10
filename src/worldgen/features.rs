@@ -1,9 +1,10 @@
 //! Landforms and landmarks placed by design (first pass, from the
 //! designer's picks after a map review): two tablelands that link regions,
-//! oases in the Northeast's dune sea, rock domes in the Southwest, the
-//! Needles off the South coast, the Terrace Lakes stepping down in waterfalls
-//! in the Northwest, and a ruined outpost on the Bridge City's Southeast
-//! approach. All in world metres.
+//! oases, sinkholes and a natural arch in the Northeast, rock domes, a
+//! plateau scarp and a dry creek in the Southwest, the Needles off the South
+//! coast, the Terrace Lakes stepping down in waterfalls in the Northwest,
+//! and a ruined outpost on the Bridge City's Southeast approach. All in world
+//! metres.
 
 use super::noise::{sm, Noise};
 
@@ -79,6 +80,101 @@ impl RockDome {
     }
 }
 
+/// A meandering dry channel cut into the Southwest grasslands.
+pub struct DryCreek {
+    pub points: Vec<(f64, f64)>,
+    /// Full channel width, in metres.
+    pub width: f64,
+    /// Maximum depth below the surrounding ground, in metres.
+    pub depth: f64,
+    pub seed: f64,
+    bounds: Option<(f64, f64, f64, f64)>,
+}
+
+impl DryCreek {
+    pub fn new(points: Vec<(f64, f64)>, width: f64, depth: f64, seed: f64) -> DryCreek {
+        let bounds: Option<(f64, f64, f64, f64)> = points.iter().fold(None, |bounds, &(x, z)| {
+            Some(match bounds {
+                Some((min_x, min_z, max_x, max_z)) => (min_x.min(x), min_z.min(z), max_x.max(x), max_z.max(z)),
+                None => (x, z, x, z),
+            })
+        });
+        DryCreek { points, width, depth, seed, bounds }
+    }
+
+    /// Lower the ground within the channel; the banks fade back to the
+    /// unmodified terrain.
+    pub fn lower(&self, n: &Noise, wx: f64, wz: f64, h: f64) -> f64 {
+        let Some((min_x, min_z, max_x, max_z)) = self.bounds else {
+            return h;
+        };
+        let margin = self.width.max(0.0);
+        if wx < min_x - margin || wx > max_x + margin || wz < min_z - margin || wz > max_z + margin || self.points.len() < 2 {
+            return h;
+        }
+
+        let mut nearest = f64::MAX;
+        for pair in self.points.windows(2) {
+            let (ax, az) = pair[0];
+            let (dx, dz) = (pair[1].0 - ax, pair[1].1 - az);
+            let len2 = dx * dx + dz * dz;
+            if len2 <= 1e-9 {
+                continue;
+            }
+            let t = (((wx - ax) * dx + (wz - az) * dz) / len2).clamp(0.0, 1.0);
+            nearest = nearest.min((wx - ax - dx * t).hypot(wz - az - dz * t));
+        }
+
+        let bank = 0.5 * self.width.max(0.0) * (1.0 + 0.18 * n.n2(wx / 110.0 + self.seed, wz / 110.0 - self.seed));
+        if bank <= 0.0 || nearest >= bank {
+            return h;
+        }
+        let cut = self.depth.max(0.0) * (1.0 - sm(0.55, 1.0, nearest / bank));
+        h - cut
+    }
+}
+
+/// A short, noise-wandered plateau edge with a steep drop on its lower side.
+pub struct PlateauEdge {
+    pub start: (f64, f64),
+    pub end: (f64, f64),
+    /// Unit direction from the high side toward the lowered side.
+    pub downhill: (f64, f64),
+    pub drop: f64,
+    /// How far the lowered bench reaches from the lip.
+    pub reach: f64,
+    /// Width of the sharp transition at the lip.
+    pub cliff_width: f64,
+    pub seed: f64,
+}
+
+impl PlateauEdge {
+    pub fn lower(&self, n: &Noise, wx: f64, wz: f64, h: f64) -> f64 {
+        let (dx, dz) = (self.end.0 - self.start.0, self.end.1 - self.start.1);
+        let len2 = dx * dx + dz * dz;
+        if len2 <= 1e-9 {
+            return h;
+        }
+        let t = (((wx - self.start.0) * dx + (wz - self.start.1) * dz) / len2).clamp(0.0, 1.0);
+        let end_fade = sm(0.0, 0.08, t) * (1.0 - sm(0.92, 1.0, t));
+        if end_fade <= 0.0 {
+            return h;
+        }
+
+        let down_len = self.downhill.0.hypot(self.downhill.1);
+        if down_len <= 1e-9 {
+            return h;
+        }
+        let down = (self.downhill.0 / down_len, self.downhill.1 / down_len);
+        let side = (wx - self.start.0) * down.0 + (wz - self.start.1) * down.1;
+        let wobble = 260.0 * n.n2(t * 3.0 + self.seed, self.seed - 4.0);
+        let across = side - wobble;
+        let face = sm(-self.cliff_width * 0.5, self.cliff_width * 0.5, across);
+        let bench = 1.0 - sm(self.reach, self.reach + self.cliff_width * 8.0, across);
+        h - self.drop.max(0.0) * face * bench * end_fade
+    }
+}
+
 /// An oasis in the dune sea: a hollow with a pool and green around it.
 pub struct Oasis {
     pub x: f64,
@@ -125,6 +221,132 @@ impl Oasis {
 
     pub fn water(&self, wx: f64, wz: f64) -> Option<f64> {
         (self.dist(wx, wz) < self.r).then(|| self.level())
+    }
+}
+
+/// A deep, steep-walled oasis with a green ring around its pool.
+pub struct SinkholeOasis {
+    pub x: f64,
+    pub z: f64,
+    /// Radius of the pool.
+    pub r: f64,
+    /// Typical elevation around the sinkhole's rim.
+    pub rim: f64,
+    /// Depth from the rim to the basin floor.
+    pub depth: f64,
+    pub seed: f64,
+}
+
+impl SinkholeOasis {
+    pub fn level(&self) -> f64 {
+        self.rim - self.depth - 1.5
+    }
+
+    fn edge_radius(&self, n: &Noise, wx: f64, wz: f64) -> f64 {
+        let a = (wz - self.z).atan2(wx - self.x);
+        self.r * (1.0 + 0.08 * n.n2(a.cos() * 1.8 + self.seed, a.sin() * 1.8 - self.seed))
+    }
+
+    pub fn shape(&self, n: &Noise, wx: f64, wz: f64, h: f64) -> f64 {
+        let d = (wx - self.x).hypot(wz - self.z);
+        let edge = self.edge_radius(n, wx, wz);
+        if d > edge * 1.5 {
+            return h;
+        }
+
+        let floor = self.rim - self.depth;
+        let wall = sm(edge * 1.3, edge * 0.82, d);
+        let mut h = if floor < h { lerp(h, floor, wall) } else { h };
+        if d < edge * 0.72 {
+            let pool_bed = floor - 6.0 - 14.0 * (1.0 - (d / (edge * 0.72)).powi(2));
+            h = h.min(pool_bed);
+        }
+        h
+    }
+
+    /// Green vegetation concentrated around the sinkhole rim (0–1).
+    pub fn green(&self, n: &Noise, wx: f64, wz: f64) -> f64 {
+        let d = (wx - self.x).hypot(wz - self.z);
+        let edge = self.edge_radius(n, wx, wz);
+        sm(edge * 0.82, edge * 1.15, d) * (1.0 - sm(edge * 1.8, edge * 2.2, d))
+    }
+
+    pub fn water(&self, n: &Noise, wx: f64, wz: f64) -> Option<f64> {
+        ((wx - self.x).hypot(wz - self.z) < self.edge_radius(n, wx, wz) * 0.72).then(|| self.level())
+    }
+}
+
+/// A natural stone arch with two raised pillars and an open span.
+pub struct NaturalArch {
+    pub x: f64,
+    pub z: f64,
+    /// Unit direction between the two pillars.
+    pub axis: (f64, f64),
+    /// Distance between pillar centres.
+    pub span: f64,
+    pub pillar_r: f64,
+    /// Height from the ground reference to the crown.
+    pub height: f64,
+    pub thickness: f64,
+    pub depth: f64,
+    /// Ground elevation beneath the arch.
+    pub base: f64,
+    pub seed: f64,
+}
+
+impl NaturalArch {
+    pub fn spring(&self) -> f64 {
+        self.height * 0.58
+    }
+
+    /// Raise the two pillars while leaving the span between them untouched.
+    pub fn lift(&self, n: &Noise, wx: f64, wz: f64, h: f64) -> f64 {
+        let axis_len = self.axis.0.hypot(self.axis.1);
+        if axis_len <= 1e-9 {
+            return h;
+        }
+        let axis = (self.axis.0 / axis_len, self.axis.1 / axis_len);
+        let mut best = h;
+        for side in [-1.0, 1.0] {
+            let cx = self.x + axis.0 * self.span * 0.5 * side;
+            let cz = self.z + axis.1 * self.span * 0.5 * side;
+            let (dx, dz) = (wx - cx, wz - cz);
+            let d = dx.hypot(dz);
+            if d > self.pillar_r * 1.25 {
+                continue;
+            }
+            let a = dz.atan2(dx);
+            let edge = self.pillar_r * (1.0 + 0.12 * n.n2(a.cos() * 1.7 + self.seed, a.sin() * 1.7 - self.seed));
+            let profile = sm(1.0, 0.54, d / edge);
+            let top = self.base + self.spring() + 80.0 * n.n2(wx / 1_500.0 + self.seed, wz / 1_500.0 - self.seed);
+            if top > best {
+                best += (top - best) * profile;
+            }
+        }
+        best
+    }
+
+    /// Rock coverage of the two pillars (0–1), for terrain colouring.
+    pub fn rocky(&self, n: &Noise, wx: f64, wz: f64) -> f64 {
+        let axis_len = self.axis.0.hypot(self.axis.1);
+        if axis_len <= 1e-9 {
+            return 0.0;
+        }
+        let axis = (self.axis.0 / axis_len, self.axis.1 / axis_len);
+        let mut best: f64 = 0.0;
+        for side in [-1.0, 1.0] {
+            let cx = self.x + axis.0 * self.span * 0.5 * side;
+            let cz = self.z + axis.1 * self.span * 0.5 * side;
+            let (dx, dz) = (wx - cx, wz - cz);
+            let d = dx.hypot(dz);
+            if d > self.pillar_r * 1.25 {
+                continue;
+            }
+            let a = dz.atan2(dx);
+            let edge = self.pillar_r * (1.0 + 0.12 * n.n2(a.cos() * 1.7 + self.seed, a.sin() * 1.7 - self.seed));
+            best = best.max(sm(edge * 1.12, edge * 0.72, d));
+        }
+        best
     }
 }
 
@@ -382,6 +604,72 @@ mod tests {
         let blocky = RockDome { blocky: 1.0, ..dome }.lift(&n, 75.0, 0.0, 10.0);
         assert!(smooth >= 10.0 && blocky >= 10.0);
         assert_ne!(smooth, blocky);
+    }
+
+    #[test]
+    fn dry_creek_only_lowers_its_meandering_channel() {
+        let mut rng = Rng::new(12);
+        let n = Noise::new(&mut rng);
+        let creek = DryCreek::new(vec![(0.0, 0.0), (100.0, 0.0), (150.0, 50.0)], 30.0, 6.0, 2.0);
+        let h = 40.0;
+        assert!((creek.lower(&n, 50.0, 0.0, h) - (h - 6.0)).abs() < 1e-9);
+        assert!(creek.lower(&n, 100.0, 0.0, h) <= h);
+        assert_eq!(creek.lower(&n, 50.0, 40.0, h), h);
+        assert_eq!(creek.lower(&n, 0.0, 0.0, -10.0), -16.0);
+    }
+
+    #[test]
+    fn plateau_edge_carves_a_limited_sharp_drop() {
+        let mut rng = Rng::new(13);
+        let n = Noise::new(&mut rng);
+        let edge = PlateauEdge {
+            start: (-5_000.0, 0.0),
+            end: (5_000.0, 0.0),
+            downhill: (0.0, 1.0),
+            drop: 180.0,
+            reach: 4_000.0,
+            cliff_width: 180.0,
+            seed: 3.0,
+        };
+        let h = 240.0;
+        assert_eq!(edge.lower(&n, 0.0, -1_000.0, h), h);
+        assert!(edge.lower(&n, 0.0, 500.0, h) < h - 170.0);
+        assert_eq!(edge.lower(&n, 0.0, 8_000.0, h), h);
+        assert!(edge.lower(&n, 0.0, 500.0, h) <= h);
+    }
+
+    #[test]
+    fn sinkhole_oasis_has_a_deep_pool_and_green_rim() {
+        let mut rng = Rng::new(14);
+        let n = Noise::new(&mut rng);
+        let oasis = SinkholeOasis { x: 0.0, z: 0.0, r: 1_000.0, rim: 300.0, depth: 160.0, seed: 5.0 };
+        let h = 300.0;
+        assert!(oasis.shape(&n, 0.0, 0.0, h) < oasis.level() - 10.0);
+        assert_eq!(oasis.water(&n, 0.0, 0.0), Some(oasis.level()));
+        assert_eq!(oasis.green(&n, 0.0, 0.0), 0.0);
+        assert!(oasis.green(&n, 1_500.0, 0.0) > 0.9);
+        assert_eq!(oasis.shape(&n, 3_000.0, 0.0, h), h);
+    }
+
+    #[test]
+    fn natural_arch_raises_pillars_but_keeps_its_gap_open() {
+        let mut rng = Rng::new(15);
+        let n = Noise::new(&mut rng);
+        let arch = NaturalArch {
+            x: 0.0,
+            z: 0.0,
+            axis: (1.0, 0.0),
+            span: 2_000.0,
+            pillar_r: 400.0,
+            height: 2_200.0,
+            thickness: 500.0,
+            depth: 1_200.0,
+            base: 300.0,
+            seed: 7.0,
+        };
+        assert!(arch.lift(&n, -1_000.0, 0.0, 300.0) > 1_500.0);
+        assert_eq!(arch.lift(&n, 0.0, 0.0, 300.0), 300.0);
+        assert_eq!(arch.lift(&n, 0.0, 4_000.0, 300.0), 300.0);
     }
 
     #[test]
