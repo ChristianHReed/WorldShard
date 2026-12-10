@@ -1,9 +1,9 @@
-//! Meshes for two landmarks (first pass): the ruined outpost on the Bridge
-//! City's Southeast approach, and the waterfalls of the Terrace Lakes.
+//! Meshes for landmarks: the ruined outpost, the Terrace Lakes' waterfalls
+//! and the Northeast's natural stone arch.
 
 use crate::meshgen::{lin3, MeshData};
-use crate::worldgen::features::{Fall, Outpost};
-use crate::worldgen::noise::Rng;
+use crate::worldgen::features::{Fall, NaturalArch, Outpost};
+use crate::worldgen::noise::{Noise, Rng};
 
 /// Builds in a frame turned to face `axis`: u along it, y up, v across.
 struct Frame<'a> {
@@ -128,6 +128,55 @@ pub fn outpost_mesh(o: &Outpost) -> MeshData {
     m
 }
 
+/// The crown of the Northeast natural arch. The raised terrain forms its
+/// pillars; this separate mesh leaves the opening clear beneath the span.
+/// Positions are relative to `origin` in x/z (y is absolute).
+pub fn arch_mesh(a: &NaturalArch, origin: (f64, f64)) -> MeshData {
+    let mut m = MeshData::default();
+    let half = a.span * 0.5;
+    let start = -half + a.pillar_r * 0.2;
+    let end = half - a.pillar_r * 0.2;
+    if end <= start {
+        return m;
+    }
+
+    let mut rng = Rng::new(a.seed.abs().round() as u64 + 83_011);
+    let n = Noise::new(&mut rng);
+    {
+        let mut f = Frame { axis: a.axis, m: &mut m };
+        const SEGMENTS: usize = 48;
+        let section = |u: f64| {
+            let t = u / half;
+            let wobble = 54.0 * crate::world::S * n.n2(u / 1_100.0 + a.seed, a.seed - 6.0);
+            let bottom = a.base + a.spring() + (a.height - a.spring() - a.thickness) * (1.0 - t * t) + wobble;
+            let top = bottom + a.thickness + 24.0 * crate::world::S * n.n2(u / 750.0 + a.seed + 4.0, a.seed + 2.0);
+            let width = a.depth * 0.5 * (0.82 + 0.18 * t.abs());
+            (bottom, top, width)
+        };
+        for i in 0..SEGMENTS {
+            let u0 = start + (end - start) * i as f64 / SEGMENTS as f64;
+            let u1 = start + (end - start) * (i + 1) as f64 / SEGMENTS as f64;
+            let (b0, t0, w0) = section(u0);
+            let (b1, t1, w1) = section(u1);
+            let stone = if i % 2 == 0 { STONE } else { [STONE[0] * 0.96, STONE[1] * 0.96, STONE[2] * 0.96] };
+            f.face([[u0, t0, w0], [u1, t1, w1], [u1, t1, -w1], [u0, t0, -w0]], stone);
+            f.face([[u0, b0, -w0], [u1, b1, -w1], [u1, b1, w1], [u0, b0, w0]], [STONE[0] * 0.72, STONE[1] * 0.72, STONE[2] * 0.72]);
+            f.face([[u0, b0, w0], [u1, b1, w1], [u1, t1, w1], [u0, t0, w0]], STONE);
+            f.face([[u1, b1, -w1], [u0, b0, -w0], [u0, t0, -w0], [u1, t1, -w1]], [STONE[0] * 0.86, STONE[1] * 0.86, STONE[2] * 0.86]);
+        }
+        let (b0, t0, w0) = section(start);
+        let (b1, t1, w1) = section(end);
+        f.face([[start, b0, w0], [start, t0, w0], [start, t0, -w0], [start, b0, -w0]], [STONE[0] * 0.82, STONE[1] * 0.82, STONE[2] * 0.82]);
+        f.face([[end, b1, -w1], [end, t1, -w1], [end, t1, w1], [end, b1, w1]], [STONE[0] * 0.82, STONE[1] * 0.82, STONE[2] * 0.82]);
+    }
+    for p in &mut m.positions {
+        p[0] += (a.x - origin.0) as f32;
+        p[2] += (a.z - origin.1) as f32;
+    }
+    m.uvs = vec![[2.0, 0.0]; m.positions.len()];
+    m
+}
+
 /// The Terrace Lakes' waterfalls: a curtain of water arcing out from each
 /// lip down to the lake below, with foam where it lands. Positions relative
 /// to `origin` (y absolute); colours carry the water's see-through alpha.
@@ -202,5 +251,11 @@ mod tests {
             let above = (f.lip.0 - f.dir.0 * 20.0, f.lip.1 - f.dir.1 * 20.0);
             assert_eq!(t.sample(above.0, above.1).water, Some(f.top), "stream {k}");
         }
+        let arch = t.natural_arch.as_ref().expect("Northeast arch placed");
+        let mesh = arch_mesh(arch, (arch.x, arch.z));
+        assert!(mesh.triangle_count() > 300);
+        assert!(mesh.positions.iter().all(|p| p[1] > (arch.base + arch.spring() - 60.0) as f32));
+        assert!(mesh.positions.iter().any(|p| p[0] < -arch.span as f32 * 0.25));
+        assert!(mesh.positions.iter().any(|p| p[0] > arch.span as f32 * 0.25));
     }
 }

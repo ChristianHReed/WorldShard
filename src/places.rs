@@ -64,6 +64,13 @@ pub fn places(t: &Terrain) -> Vec<Place> {
             out.push(Place { name: "Dry Creek Bend".into(), sub: "Follow the meandering channel toward the coast".into(), x, z });
         }
     }
+    for (k, oasis) in t.sinkhole_oases.iter().enumerate() {
+        let name = if k == 0 { "Dune Sinkhole" } else { "Badlands Sinkhole" };
+        out.push(Place { name: name.into(), sub: "A deep pool ringed by a steep desert hollow".into(), x: oasis.x + oasis.r * 1.4, z: oasis.z });
+    }
+    if let Some(arch) = &t.natural_arch {
+        out.push(Place { name: "The Windcut Arch".into(), sub: "A natural stone bridge above the badlands".into(), x: arch.x, z: arch.z });
+    }
     out
 }
 
@@ -133,17 +140,21 @@ mod tests {
     fn every_region_has_a_place_on_dry_land() {
         let t = Terrain::new();
         let ps = places(&t);
-        assert_eq!(ps.len(), 1 + REGIONS.len() + 11, "{:?}", ps.iter().map(|p| &p.name).collect::<Vec<_>>());
+        assert_eq!(ps.len(), 1 + REGIONS.len() + 14, "{:?}", ps.iter().map(|p| &p.name).collect::<Vec<_>>());
         let sisters = ps.iter().find(|p| p.name == "The Three Sisters").unwrap();
         let sentinel = ps.iter().find(|p| p.name == "Lone Sentinel").unwrap();
         let fall = ps.iter().find(|p| p.name == "Plateau Fall").unwrap();
         let creek = ps.iter().find(|p| p.name == "Dry Creek Bend").unwrap();
+        let arch = ps.iter().find(|p| p.name == "The Windcut Arch").unwrap();
+        assert!(ps.iter().any(|p| p.name == "Dune Sinkhole"));
+        assert!(ps.iter().any(|p| p.name == "Badlands Sinkhole"));
         assert_eq!((sisters.x, sisters.z), (t.rock_domes[0].x, t.rock_domes[0].z));
         assert_eq!((sentinel.x, sentinel.z), (t.rock_domes[3].x, t.rock_domes[3].z));
         let edge = t.plateau_edge.as_ref().unwrap();
         let lip = ((edge.start.0 + edge.end.0) * 0.5, (edge.start.1 + edge.end.1) * 0.5);
         assert_eq!((fall.x, fall.z), (lip.0 - edge.downhill.0 * 160.0, lip.1 - edge.downhill.1 * 160.0));
         assert_eq!((creek.x, creek.z), t.dry_creeks[0].points[t.dry_creeks[0].points.len() / 2]);
+        assert_eq!((arch.x, arch.z), (t.natural_arch.as_ref().unwrap().x, t.natural_arch.as_ref().unwrap().z));
         for p in &ps[1..1 + REGIONS.len()] {
             let s = t.sample(p.x, p.z);
             assert!(s.water.is_none() && s.h > 0.0, "{} at {:.0},{:.0}", p.name, p.x, p.z);

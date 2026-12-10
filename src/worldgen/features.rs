@@ -1,9 +1,10 @@
 //! Landforms and landmarks placed by design (first pass, from the
 //! designer's picks after a map review): two tablelands that link regions,
-//! oases in the Northeast's dune sea, rock domes, a plateau scarp and a dry
-//! creek in the Southwest, the Needles off the South coast, the Terrace Lakes
-//! stepping down in waterfalls in the Northwest, and a ruined outpost on the
-//! Bridge City's Southeast approach. All in world metres.
+//! oases, sinkholes and a natural arch in the Northeast, rock domes, a
+//! plateau scarp and a dry creek in the Southwest, the Needles off the South
+//! coast, the Terrace Lakes stepping down in waterfalls in the Northwest,
+//! and a ruined outpost on the Bridge City's Southeast approach. All in world
+//! metres.
 
 use super::noise::{sm, Noise};
 
@@ -220,6 +221,132 @@ impl Oasis {
 
     pub fn water(&self, wx: f64, wz: f64) -> Option<f64> {
         (self.dist(wx, wz) < self.r).then(|| self.level())
+    }
+}
+
+/// A deep, steep-walled oasis with a green ring around its pool.
+pub struct SinkholeOasis {
+    pub x: f64,
+    pub z: f64,
+    /// Radius of the pool.
+    pub r: f64,
+    /// Typical elevation around the sinkhole's rim.
+    pub rim: f64,
+    /// Depth from the rim to the basin floor.
+    pub depth: f64,
+    pub seed: f64,
+}
+
+impl SinkholeOasis {
+    pub fn level(&self) -> f64 {
+        self.rim - self.depth - 1.5
+    }
+
+    fn edge_radius(&self, n: &Noise, wx: f64, wz: f64) -> f64 {
+        let a = (wz - self.z).atan2(wx - self.x);
+        self.r * (1.0 + 0.08 * n.n2(a.cos() * 1.8 + self.seed, a.sin() * 1.8 - self.seed))
+    }
+
+    pub fn shape(&self, n: &Noise, wx: f64, wz: f64, h: f64) -> f64 {
+        let d = (wx - self.x).hypot(wz - self.z);
+        let edge = self.edge_radius(n, wx, wz);
+        if d > edge * 1.5 {
+            return h;
+        }
+
+        let floor = self.rim - self.depth;
+        let wall = sm(edge * 1.3, edge * 0.82, d);
+        let mut h = if floor < h { lerp(h, floor, wall) } else { h };
+        if d < edge * 0.72 {
+            let pool_bed = floor - 6.0 - 14.0 * (1.0 - (d / (edge * 0.72)).powi(2));
+            h = h.min(pool_bed);
+        }
+        h
+    }
+
+    /// Green vegetation concentrated around the sinkhole rim (0–1).
+    pub fn green(&self, n: &Noise, wx: f64, wz: f64) -> f64 {
+        let d = (wx - self.x).hypot(wz - self.z);
+        let edge = self.edge_radius(n, wx, wz);
+        sm(edge * 0.82, edge * 1.15, d) * (1.0 - sm(edge * 1.8, edge * 2.2, d))
+    }
+
+    pub fn water(&self, n: &Noise, wx: f64, wz: f64) -> Option<f64> {
+        ((wx - self.x).hypot(wz - self.z) < self.edge_radius(n, wx, wz) * 0.72).then(|| self.level())
+    }
+}
+
+/// A natural stone arch with two raised pillars and an open span.
+pub struct NaturalArch {
+    pub x: f64,
+    pub z: f64,
+    /// Unit direction between the two pillars.
+    pub axis: (f64, f64),
+    /// Distance between pillar centres.
+    pub span: f64,
+    pub pillar_r: f64,
+    /// Height from the ground reference to the crown.
+    pub height: f64,
+    pub thickness: f64,
+    pub depth: f64,
+    /// Ground elevation beneath the arch.
+    pub base: f64,
+    pub seed: f64,
+}
+
+impl NaturalArch {
+    pub fn spring(&self) -> f64 {
+        self.height * 0.58
+    }
+
+    /// Raise the two pillars while leaving the span between them untouched.
+    pub fn lift(&self, n: &Noise, wx: f64, wz: f64, h: f64) -> f64 {
+        let axis_len = self.axis.0.hypot(self.axis.1);
+        if axis_len <= 1e-9 {
+            return h;
+        }
+        let axis = (self.axis.0 / axis_len, self.axis.1 / axis_len);
+        let mut best = h;
+        for side in [-1.0, 1.0] {
+            let cx = self.x + axis.0 * self.span * 0.5 * side;
+            let cz = self.z + axis.1 * self.span * 0.5 * side;
+            let (dx, dz) = (wx - cx, wz - cz);
+            let d = dx.hypot(dz);
+            if d > self.pillar_r * 1.25 {
+                continue;
+            }
+            let a = dz.atan2(dx);
+            let edge = self.pillar_r * (1.0 + 0.12 * n.n2(a.cos() * 1.7 + self.seed, a.sin() * 1.7 - self.seed));
+            let profile = sm(1.0, 0.54, d / edge);
+            let top = self.base + self.spring() + 80.0 * n.n2(wx / 1_500.0 + self.seed, wz / 1_500.0 - self.seed);
+            if top > best {
+                best += (top - best) * profile;
+            }
+        }
+        best
+    }
+
+    /// Rock coverage of the two pillars (0–1), for terrain colouring.
+    pub fn rocky(&self, n: &Noise, wx: f64, wz: f64) -> f64 {
+        let axis_len = self.axis.0.hypot(self.axis.1);
+        if axis_len <= 1e-9 {
+            return 0.0;
+        }
+        let axis = (self.axis.0 / axis_len, self.axis.1 / axis_len);
+        let mut best: f64 = 0.0;
+        for side in [-1.0, 1.0] {
+            let cx = self.x + axis.0 * self.span * 0.5 * side;
+            let cz = self.z + axis.1 * self.span * 0.5 * side;
+            let (dx, dz) = (wx - cx, wz - cz);
+            let d = dx.hypot(dz);
+            if d > self.pillar_r * 1.25 {
+                continue;
+            }
+            let a = dz.atan2(dx);
+            let edge = self.pillar_r * (1.0 + 0.12 * n.n2(a.cos() * 1.7 + self.seed, a.sin() * 1.7 - self.seed));
+            best = best.max(sm(edge * 1.12, edge * 0.72, d));
+        }
+        best
     }
 }
 
@@ -509,6 +636,40 @@ mod tests {
         assert!(edge.lower(&n, 0.0, 500.0, h) < h - 170.0);
         assert_eq!(edge.lower(&n, 0.0, 8_000.0, h), h);
         assert!(edge.lower(&n, 0.0, 500.0, h) <= h);
+    }
+
+    #[test]
+    fn sinkhole_oasis_has_a_deep_pool_and_green_rim() {
+        let mut rng = Rng::new(14);
+        let n = Noise::new(&mut rng);
+        let oasis = SinkholeOasis { x: 0.0, z: 0.0, r: 1_000.0, rim: 300.0, depth: 160.0, seed: 5.0 };
+        let h = 300.0;
+        assert!(oasis.shape(&n, 0.0, 0.0, h) < oasis.level() - 10.0);
+        assert_eq!(oasis.water(&n, 0.0, 0.0), Some(oasis.level()));
+        assert_eq!(oasis.green(&n, 0.0, 0.0), 0.0);
+        assert!(oasis.green(&n, 1_500.0, 0.0) > 0.9);
+        assert_eq!(oasis.shape(&n, 3_000.0, 0.0, h), h);
+    }
+
+    #[test]
+    fn natural_arch_raises_pillars_but_keeps_its_gap_open() {
+        let mut rng = Rng::new(15);
+        let n = Noise::new(&mut rng);
+        let arch = NaturalArch {
+            x: 0.0,
+            z: 0.0,
+            axis: (1.0, 0.0),
+            span: 2_000.0,
+            pillar_r: 400.0,
+            height: 2_200.0,
+            thickness: 500.0,
+            depth: 1_200.0,
+            base: 300.0,
+            seed: 7.0,
+        };
+        assert!(arch.lift(&n, -1_000.0, 0.0, 300.0) > 1_500.0);
+        assert_eq!(arch.lift(&n, 0.0, 0.0, 300.0), 300.0);
+        assert_eq!(arch.lift(&n, 0.0, 4_000.0, 300.0), 300.0);
     }
 
     #[test]
