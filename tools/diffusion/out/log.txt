@@ -1,0 +1,24 @@
+conditioning 105x105 cells of 23040 m, heights -2000..4051 m
+/opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/huggingface_hub/utils/_validators.py:205: UserWarning: The `local_dir_use_symlinks` argument is deprecated and ignored in `hf_hub_download`. Downloading to a local directory does not use symlinks anymore.
+  warnings.warn(
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Missing WorldClim files.
+Download from https://geodata.ucdavis.edu/climate/worldclim/2_1/base/wc2.1_10m_bio.zip? [y/N]: Traceback (most recent call last):
+  File "/home/runner/work/WorldShard/WorldShard/tools/diffusion/generate.py", line 145, in <module>
+    main()
+  File "/home/runner/work/WorldShard/WorldShard/tools/diffusion/generate.py", line 76, in main
+    world.bind(hdf5_file=None)
+  File "/tmp/td/terrain_diffusion/inference/world_pipeline.py", line 630, in bind
+    self._init_conditioning()
+  File "/tmp/td/terrain_diffusion/inference/world_pipeline.py", line 687, in _init_conditioning
+    self.synthetic_map_factory = make_synthetic_map_factory(
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/td/terrain_diffusion/inference/synthetic_map.py", line 187, in make_synthetic_map_factory
+    stats = _compute_map_stats(frequency_mult, drop_water_pct)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/td/terrain_diffusion/inference/synthetic_map.py", line 52, in _compute_map_stats
+    _ensure_wc_files()
+  File "/tmp/td/terrain_diffusion/inference/synthetic_map.py", line 28, in _ensure_wc_files
+    response = input(f"Download from {WC_URL}? [y/N]: ").strip().lower()
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+EOFError: EOF when reading a line
