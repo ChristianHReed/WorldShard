@@ -67,7 +67,7 @@ New design docs (in the WorldShard project, `world-design/`): `landform-improvem
 - **Region-wide noise (landform doc section 2A):** skipped, because the diffusion base replaces the noise it would change. The old noise stays as the fallback when the heightmap file is missing.
 - **Terrain Diffusion:** the heightmap is made once by a GitHub job (no graphics card there, so coarser and slower); the game keeps a coarse copy for the big shapes and the current fine detail on top. Every hand-made landmark stays.
 - **Delivery:** one region per pull request, each merged when its test build passes.
-- **Plateau Fall:** the scarp's lower side used to sink below the sea and flood (about 50 m deep); it now stops above the sea, so the fall is about 55 m high (it was a 120 m cliff into water).
+- **Plateau Fall:** the scarp's lower side used to sink below the sea and flood (about 50 m deep); it now stops above the sea, so the fall is about 55 m high (it was a 120 m cliff into water). The scarp is centred on the start, so the fall first landed right on it (the first view was the falling water up close): it now stands 450 m along the scarp, to the start's right.
 
 ## Phases
 | # | Phase | Playable at the end |

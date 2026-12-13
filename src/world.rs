@@ -336,6 +336,11 @@ mod southwest_tests {
             assert!(t.height(x, z) < f.bottom + 1.0, "{a} m out the ground is {:.1}, the pool {:.1}", t.height(x, z), f.bottom);
         }
         println!("fall: lip ({:.0}, {:.0}), top {:.1} m, bottom {:.1} m", f.lip.0, f.lip.1, f.top, f.bottom);
+        // the start (on the scarp, which is centred on it) is well away from the fall and its pools, on dry ground
+        let (sx, sz) = crate::meshgen::spawn_point();
+        assert!((f.lip.0 - sx).hypot(f.lip.1 - sz) > 300.0, "the start is {:.0} m from the lip", (f.lip.0 - sx).hypot(f.lip.1 - sz));
+        assert!((pf.lower.0 - sx).hypot(pf.lower.1 - sz) > 300.0, "the start by the plunge pool");
+        assert!(t.sample(sx, sz).water.is_none(), "the start is in water");
     }
 
     #[test]
