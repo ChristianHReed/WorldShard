@@ -1,0 +1,12 @@
+{
+ "width": 3360,
+ "height": 3360,
+ "metres_per_px": 720.0,
+ "origin_x": -1209600,
+ "origin_z": -1209600,
+ "units": "game (half-size) metres",
+ "model": "xandergos/terrain-diffusion-90m",
+ "snr": 1.0,
+ "seed": 20261213,
+ "kind": "low-frequency elevation from the latent grid"
+}

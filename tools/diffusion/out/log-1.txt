@@ -1,0 +1,17 @@
+conditioning 105x105 cells of 23040 m, heights -2000..4051 m
+/opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/huggingface_hub/utils/_validators.py:205: UserWarning: The `local_dir_use_symlinks` argument is deprecated and ignored in `hf_hub_download`. Downloading to a local directory does not use symlinks anymore.
+  warnings.warn(
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Missing WorldClim files.
+Download from https://geodata.ucdavis.edu/climate/worldclim/2_1/base/wc2.1_10m_bio.zip? [y/N]: Downloading https://geodata.ucdavis.edu/climate/worldclim/2_1/base/wc2.1_10m_bio.zip...
+Extracting...
+Done.
+Synthetic map stats cache hit.
+model ready in 18 s (seed 20261213)
+part 1 of 4: rows 896..1536 (5 bands)
+part 1: rows 1024/1536: band in 750 s, about 50 min left
+part 1: rows 1152/1536: band in 536 s, about 27 min left
+part 1: rows 1280/1536: band in 656 s, about 22 min left
+part 1: rows 1408/1536: band in 597 s, about 10 min left
+part 1: rows 1536/1536: band in 731 s, about 0 min left
+part 1 finished in 55 min
