@@ -957,7 +957,7 @@
     for (const [, k] of need) list.push(k);
     ask(list);
   }
-  // the grid: 100 km squares lettered west to east and numbered north to south, 10 km squares inside when close
+  // the grid: 50 km squares lettered west to east and numbered north to south, 5 km squares inside when close
   function drawGrid() {
     const g = info.gridStep, H = info.gridHalf, N = info.gridN;
     const per = (g / view.m) * dpr;

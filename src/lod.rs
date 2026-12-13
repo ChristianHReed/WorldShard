@@ -91,7 +91,7 @@ pub fn view_distance(above: f64) -> f64 {
 }
 
 /// Land is drawn this far by default: across the whole island, so the
-/// giants and their range show from any shore (1,800 km in the half-size world).
+/// giants and their range show from any shore (900 km in the quarter-size world).
 pub const DEFAULT_VIEW: f64 = 3_600_000.0 * S;
 
 /// How far land is drawn, given the player's chosen distance.

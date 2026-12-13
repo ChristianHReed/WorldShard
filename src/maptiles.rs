@@ -8,17 +8,18 @@
 use crate::world::{Terrain, CLOUD_R, LAND_R, S};
 
 /// Half the width of the whole map (past the Cloudwall's tallest towers), metres.
-pub const ROOT_HALF: f64 = 6_000_000.0;
+pub const ROOT_HALF: f64 = 12_000_000.0 * S;
 /// A tile's width in pixels.
 pub const TILE_PX: usize = 256;
-/// The finest level: about 5.7 m a pixel.
+/// The finest level: about 2.9 m a pixel.
 pub const MAX_LEVEL: u32 = 13;
 
-/// The grid (first pass, 2026-12-08): 100 km squares over the island, lettered A to V west to east and numbered
-/// 1 to 22 north to south, each split into 10 x 10 squares of 10 km numbered 0–9 west to east, then north to
-/// south. "C4-37" is 100 km square C4, then 3 east and 7 south inside it.
-pub const GRID_HALF: f64 = 1_100_000.0;
-pub const GRID_STEP: f64 = 100_000.0;
+/// The grid (first pass, 2026-12-08; squares halved with the world on 2026-12-13): 50 km squares over the island,
+/// lettered A to V west to east and numbered 1 to 22 north to south, each split into 10 x 10 squares of 5 km
+/// numbered 0–9 west to east, then north to south. "C4-37" is 50 km square C4, then 3 east and 7 south inside it.
+/// The grid keeps the same place on the island at any world size.
+pub const GRID_HALF: f64 = 2_200_000.0 * S;
+pub const GRID_STEP: f64 = 200_000.0 * S;
 pub const GRID_N: i64 = 22;
 const GRID_COLS: &[u8; 22] = b"ABCDEFGHIJKLMNOPQRSTUV";
 
@@ -422,7 +423,8 @@ mod tests {
         // the centre of the island is the north-west corner of L12 (11 squares east and south of the grid's corner)
         assert_eq!(grid_ref(0.0, 0.0).as_deref(), Some("L12-00"));
         assert_eq!(grid_ref(-1.0, -1.0).as_deref(), Some("K11-99"));
-        assert_eq!(grid_ref(-GRID_HALF + 35_000.0, -GRID_HALF + 72_000.0).as_deref(), Some("A1-37"));
+        assert_eq!(GRID_STEP, 50_000.0);
+        assert_eq!(grid_ref(-GRID_HALF + 0.35 * GRID_STEP, -GRID_HALF + 0.72 * GRID_STEP).as_deref(), Some("A1-37"));
         assert_eq!(grid_ref(GRID_HALF - 1.0, GRID_HALF - 1.0).as_deref(), Some("V22-99"));
         assert_eq!(grid_ref(GRID_HALF + 1.0, 0.0), None);
         // the whole island is on the grid

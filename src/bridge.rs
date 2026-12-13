@@ -274,7 +274,7 @@ mod tests {
         let tris = bm.structure.triangle_count();
         assert!(tris > 1_000 && tris < 60_000, "{tris} triangles");
         let city: usize = bm.city.iter().map(|c| c.2.triangle_count()).sum();
-        assert!(city > 2_000 && city < 80_000, "{city} triangles in the city");
+        assert!(city > 1_000 && city < 80_000, "{city} triangles in the city");
         // the arch reaches down to where it meets the canyon walls
         let lo = bm.structure.positions.iter().map(|p| p[1]).fold(f32::MAX, f32::min);
         assert!((lo as f64) < t.bridge.spring_y, "lowest {lo}");

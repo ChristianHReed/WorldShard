@@ -1700,16 +1700,16 @@ mod tests {
         let b = &t.bridge;
         // a chunk deep in the canyon beside the bridge is land, with detail channels
         let (x, z) = b.from_deck(0.0, 1_000.0);
-        let keys = lod::select([x, -20_000.0, z], 1.7);
+        let keys = lod::select([x, -40_000.0 * S, z], 1.7);
         let c = build_chunk(&t, keys[0]);
         let tm = c.terrain.expect("canyon floor");
         assert_eq!(tm.uvs.len(), tm.positions.len());
-        assert!(tm.positions.iter().any(|p| p[1] < -15_000.0));
+        assert!(tm.positions.iter().any(|p| p[1] < -30_000.0 * S as f32));
         assert!(c.water.is_none(), "no sea in the canyon");
         // standing on the deck, and the parapets keep you on it
-        let (dx, dz) = b.from_deck(-1_000.0, 0.0);
+        let (dx, dz) = b.from_deck(-2_000.0 * S, 0.0);
         assert_eq!(stand_height(&t, dx, dz, b.deck_y + 1.7), b.deck_y);
-        assert!(stand_height(&t, dx, dz, -15_000.0) < -15_000.0);
+        assert!(stand_height(&t, dx, dz, -30_000.0 * S) < -30_000.0 * S);
         let (ox, oz) = b.from_deck(-1_000.0, 80.0);
         let (kx, kz) = keep_on_deck(&t, dx, dz, ox, oz, b.deck_y);
         assert!(b.deck_at(kx, kz).is_some());

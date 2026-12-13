@@ -1,4 +1,4 @@
-//! Checks the world (as the game has it: the generator's at half size) and writes a shaded top-down preview
+//! Checks the world (as the game has it: the generator's at a quarter size) and writes a shaded top-down preview
 //! (PPM) plus a 16-bit heightmap (PGM, 1 m per step, sea level at 10,000).
 use std::io::Write;
 use worldshard::lod;
@@ -28,9 +28,9 @@ fn main() -> std::io::Result<()> {
     }
     eprintln!("{} terrain chunks, {} triangles, built in {:.2?}", keys.len(), tris, t1.elapsed());
 
-    // preview: 1 pixel = 2 km over ±1,100 km
+    // preview: 1 pixel = 1 km over ±550 km (at a quarter size)
     const N: usize = 1100;
-    let step = 2000.0;
+    let step = 4000.0 * S;
     let o = -(N as f64) / 2.0 * step;
     let mut ppm = Vec::with_capacity(N * N * 3 + 32);
     write!(ppm, "P6\n{N} {N}\n255\n")?;
