@@ -1,0 +1,32 @@
+# A quick look at published pages in headless Chrome (software WebGPU, phone size): the WebGPU check's pictures and
+# console lines, committed back to this branch. For tracking down a preview that won't start.
+name: Check a published page
+on:
+  push:
+    branches: [debug-check]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Look at the pages
+        shell: bash
+        run: |
+          mkdir -p /tmp/tool && cd /tmp/tool && npm init -y >/dev/null && npm install --silent puppeteer-core@24
+          cp "$GITHUB_WORKSPACE/tools/webgpu-check.mjs" /tmp/tool/
+          for u in $(cat "$GITHUB_WORKSPACE/debug/urls.txt"); do
+            name=$(echo "$u" | sed -E 's#.*/pr/([0-9]+)/?#pr\1#; s#.*WorldShard/?$#live#')
+            timeout 900 node /tmp/tool/webgpu-check.mjs "$u" "$GITHUB_WORKSPACE/debug/out/$name" 2>&1 | tee "$GITHUB_WORKSPACE/debug/out/$name.txt" || true
+          done
+      - name: Save to the branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f debug/out
+          git commit -m "Page check ${{ github.run_id }}" || exit 0
+          git push origin HEAD:${{ github.ref_name }}
