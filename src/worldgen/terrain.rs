@@ -12,6 +12,7 @@ use super::features::{
     Tableland, Terraces,
 };
 use super::island::*;
+use super::isles::{IsleSpot, Isles, Kind as IsleKind};
 use super::noise::{angd, lerp, sm, Rng};
 
 /// Metres per design-map pixel. Chosen so the island's land area equals
@@ -392,6 +393,8 @@ pub struct Terrain {
     pub island: Island,
     pub lava: Lava,
     pub lakes: Vec<Lake>,
+    /// The islands out in the Rim Sea (see `isles.rs`).
+    pub isles: Isles,
     /// The summits in world metres, and the heights of Everest's spire and
     /// St. Helens' cone (set so the summits are exactly EVEREST_M / ST_HELENS_M).
     pub everest: (f64, f64),
@@ -450,6 +453,7 @@ impl Terrain {
             island,
             lava,
             lakes: Vec::new(),
+            isles: Isles::new(),
             everest: to_world(EX, EY),
             helens: to_world(HX, HY),
             ev_spire_m: 0.0,
@@ -1339,6 +1343,86 @@ impl Terrain {
         best
     }
 
+    /// The ground of an outer island (or its slope under the sea) at a spot out at sea.
+    fn isle_spot(&self, wx: f64, wz: f64, floor: f64) -> Option<IsleSpot<'_>> {
+        self.isles.near(wx, wz)?.spot(&self.island.noise, wx, wz, floor)
+    }
+
+    /// An outer island's look at a spot: fills the sample and gives its colour (0–255). Each island has its own
+    /// ground and the plants of the region it lies off (first pass).
+    fn isle_sample(&self, sp: &IsleSpot, wx: f64, wz: f64, s: &mut Sample) -> [f64; 3] {
+        let n = &self.island.noise;
+        let i = sp.isle;
+        s.h = sp.h;
+        s.shore = sp.inside;
+        s.region = i.region;
+        s.region2 = i.region;
+        s.mix2 = 0.0;
+        s.patch = n.fbm(wx / 220.0 + 41.0, wz / 220.0 - 17.0, 2) as f32;
+        if sp.h < 0.6 || sp.lagoon {
+            // the sea round it, or its lagoon: pale sand in the shallows, darker deeper down
+            s.water = Some(0.0);
+            let t = sm(0.0, if sp.lagoon { 400.0 } else { 3000.0 }, -sp.h);
+            return [lerp(220.0, 120.0, t), lerp(210.0, 130.0, t), lerp(168.0, 120.0, t)];
+        }
+        let var = 1.0 + 0.07 * n.fbm(wx / 2_500.0 + 11.0, wz / 2_500.0, 3) + 0.03 * n.n2(wx / 180.0, wz / 180.0 + 4.0);
+        let beach = sm(0.03 * i.r, 0.004 * i.r, sp.inside);
+        let mix = |a: [f64; 3], b: [f64; 3], t: f64| [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+        let lush = sm(0.25, 0.75, n.fbm(wx / 6_000.0 - 3.0, wz / 6_000.0 + 8.0, 3) + 0.5);
+        let c = match i.kind {
+            IsleKind::Frost => {
+                let ground = mix([128.0, 132.0, 138.0], [104.0, 120.0, 92.0], (1.0 - sp.steep) * lush * 0.8);
+                let snow = sm(0.45, 0.7, sp.h / (i.top + 150.0)) * (1.0 - sp.steep * 0.6);
+                s.rock = (sp.steep * 1.2).max(0.35).min(1.0) as f32;
+                s.forest = (0.14 * (1.0 - snow) * (1.0 - sp.steep) * lush) as f32;
+                s.wet = 0.2;
+                mix(mix(ground, [236.0, 240.0, 244.0], snow), [118.0, 116.0, 112.0], beach)
+            }
+            IsleKind::Ember => {
+                // basalt and ash on the cone, a little green on the lower slopes, black sand beaches, and
+                // glowing lava in the crater
+                let cone = sm(i.r * 0.6, i.r * 0.2, (wx - i.x).hypot(wz - i.z));
+                let ground = mix([44.0, 40.0, 40.0], [96.0, 92.0, 88.0], cone * 0.8);
+                let green = (1.0 - cone) * lush * (1.0 - sp.steep) * 0.6;
+                s.ne_zone = 0;
+                s.ash = (cone * 0.7) as f32;
+                s.rock = (0.4 + sp.steep * 0.6).min(1.0) as f32;
+                s.sand = beach as f32;
+                s.forest = (green * 0.15) as f32;
+                if sp.crater > 0.0 {
+                    s.glow = sm(0.6, 1.0, sp.crater) as f32;
+                }
+                let c = mix(mix(ground, [86.0, 100.0, 66.0], green), [36.0, 34.0, 34.0], beach);
+                mix(c, [200.0, 90.0, 30.0], sm(0.6, 1.0, sp.crater))
+            }
+            IsleKind::Crater => {
+                // grass on the ring's top, cracked grey stone in its cliffs
+                let cliff = sp.steep.max(sm(0.4, 0.9, 1.0 - sp.rel) * 0.4);
+                s.rock = cliff.min(1.0) as f32;
+                s.sand = (beach * 0.6) as f32;
+                s.forest = (0.18 * (1.0 - cliff) * lush) as f32;
+                let c = mix([120.0, 138.0, 82.0], [146.0, 144.0, 134.0], cliff);
+                mix(c, [200.0, 192.0, 168.0], beach)
+            }
+            IsleKind::Atoll => {
+                // white sand all round, green further in
+                let sand = sm(0.25 * i.r, 0.05 * i.r, sp.inside).max(beach);
+                s.sand = sand as f32;
+                s.forest = (0.3 * (1.0 - sand)) as f32;
+                mix([126.0, 164.0, 92.0], [232.0, 224.0, 196.0], sand)
+            }
+            IsleKind::Mist => {
+                // deep green and moss, dark rock where it is too steep for trees, dark sand at the shore
+                s.rock = (sp.steep * 1.1).min(1.0) as f32;
+                s.forest = (0.85 * (1.0 - sp.steep)) as f32;
+                s.wet = 0.55;
+                let c = mix(mix([50.0, 90.0, 54.0], [68.0, 108.0, 62.0], lush), [82.0, 88.0, 82.0], sp.steep);
+                mix(c, [96.0, 92.0, 80.0], beach)
+            }
+        };
+        [c[0] * var, c[1] * var, c[2] * var]
+    }
+
     fn sea_floor(shore: f64) -> f64 {
         let off = -shore; // metres out to sea
         if off < 10_000.0 {
@@ -1353,6 +1437,9 @@ impl Terrain {
         if p.l <= 0.0 {
             let shore = Self::shore_dist(&p);
             let floor = Self::sea_floor(shore);
+            if let Some(sp) = self.isle_spot(wx, wz, floor) {
+                return sp.h;
+            }
             return match self.sea_stack(&p, wx, wz, shore) {
                 Some(top) => top.max(floor),
                 None => floor,
@@ -1829,6 +1916,8 @@ impl Terrain {
                 s.water = Some(0.0);
             }
             s.h = h;
+        } else if let Some(sp) = self.isle_spot(wx, wz, Self::sea_floor(shore)) {
+            [cr, cg, cb] = self.isle_sample(&sp, wx, wz, &mut s);
         } else {
             s.h = Self::sea_floor(shore);
             let stack = self.sea_stack(&p, wx, wz, shore).filter(|&top| top > s.h);
@@ -1874,6 +1963,11 @@ impl Terrain {
     /// Region name and description for a spot, as shown on the banner.
     pub fn place_name(&self, wx: f64, wz: f64) -> (&'static str, &'static str) {
         let (mx, my) = to_map(wx, wz);
+        if let Some(i) = self.isles.near(wx, wz) {
+            if self.island.land_at(mx, my) <= 0.0 && (wx - i.x).hypot(wz - i.z) < i.r * 1.6 {
+                return (i.name, i.desc);
+            }
+        }
         if self.island.land_at(mx, my) <= 0.0 && wx.hypot(wz) > 100_000.0 {
             return ("Rim Sea", "The bowl of water around the island");
         }

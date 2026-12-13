@@ -1130,7 +1130,7 @@ pub fn prop_placements(t: &Terrain, ci: i64, cj: i64) -> Vec<Placement> {
     let (x0, z0) = (ci as f64 * PROP_CELL, cj as f64 * PROP_CELL);
     let (ox, oz) = (x0 + PROP_CELL / 2.0, z0 + PROP_CELL / 2.0);
     let mut out = Vec::new();
-    if ox.hypot(oz) > LAND_R + 1000.0 {
+    if !land_near(ox, oz, 1000.0) {
         return out;
     }
     let mut r = Rng::new(cell_seed(ci, cj, 1));
@@ -1273,7 +1273,7 @@ pub fn detail_placements(t: &Terrain, ci: i64, cj: i64) -> Vec<Placement> {
     let mut out = Vec::new();
     let (x0, z0) = (ci as f64 * DETAIL_CELL, cj as f64 * DETAIL_CELL);
     let (ox, oz) = (x0 + DETAIL_CELL / 2.0, z0 + DETAIL_CELL / 2.0);
-    if ox.hypot(oz) > LAND_R {
+    if !land_near(ox, oz, 0.0) {
         return out;
     }
     let Some(lat) = Lattice::new(t, x0, z0) else { return out };
@@ -1468,7 +1468,7 @@ pub fn grass_cell(t: &Terrain, ci: i64, cj: i64) -> Option<MeshData> {
 pub fn grass_cell_except(t: &Terrain, ci: i64, cj: i64, gone: &dyn Fn(f64, f64) -> bool) -> Option<MeshData> {
     let (x0, z0) = (ci as f64 * GRASS_CELL, cj as f64 * GRASS_CELL);
     let (ox, oz) = (x0 + GRASS_CELL / 2.0, z0 + GRASS_CELL / 2.0);
-    if ox.hypot(oz) > LAND_R {
+    if !land_near(ox, oz, 0.0) {
         return None;
     }
     // the finest terrain grid (8 m) inside this cell

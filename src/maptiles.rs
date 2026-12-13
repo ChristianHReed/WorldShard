@@ -356,7 +356,7 @@ fn look(t: &Terrain, x: f64, z: f64, spacing: f64) -> (f64, [f32; 3], bool) {
         return (0.0, [CLOUD[0] * billow, CLOUD[1] * billow, CLOUD[2] * billow], true);
     }
     // the open Rim Sea, far from any land, is deep water
-    let s = if r > LAND_R + 300_000.0 { None } else { Some(t.sample(x, z)) };
+    let s = if r > LAND_R + 300_000.0 && !crate::world::land_near(x, z, 0.0) { None } else { Some(t.sample(x, z)) };
     let (h, mut c, flat) = match s {
         None => (0.0, water(2_000.0 * S), true),
         Some(s) => {

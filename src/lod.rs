@@ -77,6 +77,7 @@ impl NodeKey {
     /// No land can be inside: open sea only.
     pub fn ocean_only(&self) -> bool {
         self.distance_to(0.0, 0.0) > LAND_R
+            && crate::worldgen::isles::ISLE_SPOTS.iter().all(|&(ix, iz, reach)| self.distance_to(ix * S, iz * S) > reach * S)
     }
     /// Entirely past the Cloudwall: nothing to draw.
     pub fn beyond_cloudwall(&self) -> bool {

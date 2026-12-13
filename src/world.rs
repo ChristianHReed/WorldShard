@@ -25,6 +25,12 @@ pub const METRES_PER_PX: f64 = full::METRES_PER_PX * S;
 pub const CLOUD_R: f64 = full::CLOUD_R * S;
 pub const WALL_R: f64 = full::WALL_R * S;
 pub const LAND_R: f64 = full::LAND_R * S;
+
+/// Whether land (the island, or one of the islands out in the Rim Sea) can be within `margin` metres of (x, z):
+/// beyond, there is only open sea.
+pub fn land_near(x: f64, z: f64, margin: f64) -> bool {
+    x.hypot(z) <= LAND_R + margin || crate::worldgen::isles::ISLE_SPOTS.iter().any(|&(ix, iz, reach)| (x - ix * S).hypot(z - iz * S) <= reach * S + margin)
+}
 /// The summits.
 pub const EVEREST_M: f64 = full::EVEREST_M * S;
 pub const ST_HELENS_M: f64 = full::ST_HELENS_M * S;
