@@ -38,10 +38,9 @@ Thor's hammer fell and broke the Earth apart, sending its broken pieces into spa
 - **Travel time:** at the first size, 3–5 game days to cross one region on foot and two weeks to sail from shore to the clouds; at a quarter size, about a quarter of that.
 
 ## The grid (v1.5, first pass)
-A grid over the island, for finding your way and for saying where things go (decided 2026-12-08; squares halved with the world on 2026-12-13).
-- **Squares:** 50 km, lettered **A to V** from west to east and numbered **1 to 22** from north to south, so the grid runs 550 km either side of the centre and holds the whole island. The centre of the island is the north-west corner of L12.
-- **Small squares:** each 50 km square is split into 10 × 10 squares of 5 km, numbered 0–9 west to east, then north to south. **C4-37** is square C4, then 3 east and 7 south inside it.
-- The open Rim Sea beyond the grid has no squares.
+A grid over the whole bowl, island and Rim Sea out to the Cloudwall, for finding your way and for saying where things go (decided 2026-12-08; squares halved with the world and the grid taken out to the Cloudwall on 2026-12-13).
+- **Squares:** 50 km, 110 × 110 of them, so the grid runs 2,750 km either side of the centre, past the Cloudwall (2,735 km). Columns are lettered west to east **A to Z**, then **AA to AZ**, **BA**… up to **DF** (as spreadsheet columns are); rows are numbered **1 to 110** from north to south. The centre of the island is the north-west corner of **BD56**.
+- **Small squares:** each 50 km square is split into 10 × 10 squares of 5 km, numbered 0–9 west to east, then north to south. **BD56-37** is square BD56, then 3 east and 7 south inside it.
 - In the game, the compass shows the square you are in, and the map shows the grid with its letters and numbers (the small squares when zoomed in).
 
 ## Region borders

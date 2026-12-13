@@ -21,7 +21,7 @@ The code lives in the GitHub repo **ChristianHReed/WorldShard** (https://github.
 | `src/voxel/` | The designer's voxel engine (voxel-engine 0.1.0, MIT), ported from TypeScript: `core.rs` (box voxels), `shell.rs` (smooth until broken: shells, blows, collapse, flying chunks). Checked number for number against the JS build by `tools/voxel-golden.mjs` (`src/voxel/testdata/golden.txt`). |
 | `src/breakage.rs` | The game side of breaking: props turned into shells (with their textures' colours on the cut faces), the ground near the player cut into patches from the terrain's own triangles, aiming rays, and the flying pieces' meshes. |
 | `src/places.rs` | Places to fast-travel to (the start, each region, both summits, the Bridge City and the landmarks). |
-| `src/maptiles.rs` | The map screen's picture: the world from straight above in 256-pixel tiles at any zoom (a quadtree from the whole world past the Cloudwall, level 0, down to about 6 m a pixel, level 13), with hill shading, forests, water by depth, lava, snow, the Cloudwall, the bridge with the city's roofs and the ruined fort. Also the grid (`grid_ref`: "C4-37"). |
+| `src/maptiles.rs` | The map screen's picture: the world from straight above in 256-pixel tiles at any zoom (a quadtree from the whole world past the Cloudwall, level 0, down to about 6 m a pixel, level 13), with hill shading, forests, water by depth, lava, snow, the Cloudwall, the bridge with the city's roofs and the ruined fort. Also the grid (`grid_ref`: "BD56-37"; `grid_col` names the columns). |
 | `src/sky.rs` | Day and night: sun and moon direction, light, sky and haze colours. |
 | `src/save.rs` | Save format, read and write, with the list of edits (what was broken and dug). Older saves are moved to the same spot on the current island. |
 | `game/src/main.rs` | The game in **Bevy 0.20**. It streams the world around the player and draws everything relative to the camera. It has walking (on the bridge deck too), running, swimming, jumping, a fly-through mode, mouse and touch controls, day/night, sun shadows, region banners, a compass, altitude, autosave, settings sliders, fast travel and the problem log. Each region's models load as the player nears it and are let go after they leave. |
@@ -66,7 +66,7 @@ The whole world was scaled down by half on 2026-12-08 (#21) and by half again on
 - **Clock:** a game day is one real hour: 40 minutes of daylight and 20 of night.
 - **Player speeds:** walk 5.5 m/s, run 13, swim 3.5 (7 when swimming fast). Start point: Southwest grasslands, facing the peaks.
 - **Fly-through mode (testing):** F or the Fly button. Speeds are 30 m/s, 300 m/s, 3 km/s and 30 km/s, up to 1,500 km high.
-- **Map grid (first pass):** 50 km squares A–V west to east and 1–22 north to south, 550 km either side of the centre, each split into 5 km squares: "C4-37". The compass shows yours.
+- **Map grid (first pass):** 50 km squares out to the Cloudwall, 110 × 110: columns A–Z, AA–AZ, BA… to DF west to east, rows 1–110 north to south, 2,750 km either side of the centre, each split into 5 km squares: "BD56-37" (the island's centre is BD56's north-west corner). The compass shows yours.
 - **Breaking:** a blow knocks out a ball of 0.35 m radius from a thing, or 0.45 m from the ground; dug ground goes 3 m deep.
 
 ## Saving

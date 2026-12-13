@@ -14,16 +14,26 @@ pub const TILE_PX: usize = 256;
 /// The finest level: about 2.9 m a pixel.
 pub const MAX_LEVEL: u32 = 13;
 
-/// The grid (first pass, 2026-12-08; squares halved with the world on 2026-12-13): 50 km squares over the island,
-/// lettered A to V west to east and numbered 1 to 22 north to south, each split into 10 x 10 squares of 5 km
-/// numbered 0–9 west to east, then north to south. "C4-37" is 50 km square C4, then 3 east and 7 south inside it.
-/// The grid keeps the same place on the island at any world size.
-pub const GRID_HALF: f64 = 2_200_000.0 * S;
+/// The grid (first pass, 2026-12-08; squares halved with the world and the grid taken out to the Cloudwall on
+/// 2026-12-13): 50 km squares over the whole bowl, 110 by 110, their columns lettered west to east A to Z, then AA
+/// to AZ, BA and on to DF (as spreadsheet columns are), and their rows numbered 1 to 110 north to south. Each is
+/// split into 10 x 10 squares of 5 km numbered 0–9 west to east, then north to south. "BD56-37" is 50 km square
+/// BD56, then 3 east and 7 south inside it. The centre of the island is the north-west corner of BD56.
 pub const GRID_STEP: f64 = 200_000.0 * S;
-pub const GRID_N: i64 = 22;
-const GRID_COLS: &[u8; 22] = b"ABCDEFGHIJKLMNOPQRSTUV";
+pub const GRID_N: i64 = 110;
+pub const GRID_HALF: f64 = GRID_STEP * GRID_N as f64 / 2.0;
 
-/// The grid square a spot is in ("C4-37"), or None out on the Rim Sea beyond the grid.
+/// A column's letters: A..Z, then AA..AZ, BA.. (0 is A, 26 is AA, 109 is DF).
+pub fn grid_col(c: i64) -> String {
+    let l = |k: i64| (b'A' + k as u8) as char;
+    if c < 26 {
+        l(c).to_string()
+    } else {
+        format!("{}{}", l(c / 26 - 1), l(c % 26))
+    }
+}
+
+/// The grid square a spot is in ("BD56-37"), or None beyond the Cloudwall.
 pub fn grid_ref(x: f64, z: f64) -> Option<String> {
     let (gx, gz) = (x + GRID_HALF, z + GRID_HALF);
     let (c, r) = ((gx / GRID_STEP).floor() as i64, (gz / GRID_STEP).floor() as i64);
@@ -31,7 +41,7 @@ pub fn grid_ref(x: f64, z: f64) -> Option<String> {
         return None;
     }
     let sub = |v: f64, n: i64| (((v - n as f64 * GRID_STEP) / (GRID_STEP / 10.0)).floor() as i64).clamp(0, 9);
-    Some(format!("{}{}-{}{}", GRID_COLS[c as usize] as char, r + 1, sub(gx, c), sub(gz, r)))
+    Some(format!("{}{}-{}{}", grid_col(c), r + 1, sub(gx, c), sub(gz, r)))
 }
 
 /// What the page needs to lay the tiles and the grid out, as JSON.
@@ -420,17 +430,22 @@ mod tests {
 
     #[test]
     fn grid_names_squares() {
-        // the centre of the island is the north-west corner of L12 (11 squares east and south of the grid's corner)
-        assert_eq!(grid_ref(0.0, 0.0).as_deref(), Some("L12-00"));
-        assert_eq!(grid_ref(-1.0, -1.0).as_deref(), Some("K11-99"));
+        // the centre of the island is the north-west corner of BD56 (55 squares east and south of the grid's corner)
         assert_eq!(GRID_STEP, 50_000.0);
+        assert_eq!(grid_ref(0.0, 0.0).as_deref(), Some("BD56-00"));
+        assert_eq!(grid_ref(-1.0, -1.0).as_deref(), Some("BC55-99"));
         assert_eq!(grid_ref(-GRID_HALF + 0.35 * GRID_STEP, -GRID_HALF + 0.72 * GRID_STEP).as_deref(), Some("A1-37"));
-        assert_eq!(grid_ref(GRID_HALF - 1.0, GRID_HALF - 1.0).as_deref(), Some("V22-99"));
+        assert_eq!(grid_ref(GRID_HALF - 1.0, GRID_HALF - 1.0).as_deref(), Some("DF110-99"));
         assert_eq!(grid_ref(GRID_HALF + 1.0, 0.0), None);
-        // the whole island is on the grid
+        assert_eq!((grid_col(25), grid_col(26), grid_col(51), grid_col(52)), ("Z".into(), "AA".into(), "AZ".into(), "BA".into()));
+        // the whole island, and the whole sea out to the Cloudwall, is on the grid
         let t = Terrain::new();
         assert!(grid_ref(t.everest.0, t.everest.1).is_some());
-        assert!(LAND_R < GRID_HALF);
+        assert!(LAND_R < GRID_HALF && CLOUD_R < GRID_HALF);
+        for k in 0..16 {
+            let a = k as f64 / 16.0 * std::f64::consts::TAU;
+            assert!(grid_ref(a.cos() * CLOUD_R, a.sin() * CLOUD_R).is_some());
+        }
     }
 
     #[test]

@@ -73,7 +73,7 @@ New design docs (in the WorldShard project, `world-design/`): `landform-improvem
 ## Decisions (2026-12-13): quarter size and new islands
 Design note: `world-design/quarter-size-and-islands.md` in the WorldShard project.
 - **Quarter size:** the whole world shrinks by half again, the same way as before: the island about 780 km across, Everest 55.3 km, the canyon about 11 km deep, the Rim Sea about 2,350 km to the Cloudwall. Trees, plants, houses, the farm, the fort, the standing stones and the player keep their real size. Saves move to the same spot; their breakage is dropped.
-- **Map grid:** 50 km squares (still A–V and 1–22), with 5 km squares inside.
+- **Map grid:** 50 km squares with 5 km squares inside, over the whole ocean out to the Cloudwall: 110 × 110 squares, columns A–Z then AA… to DF, rows 1–110 (the island's centre is BD56).
 - **Release:** its own pull request; the designer tries the preview before it goes live.
 - **Terrain Diffusion on the main island:** set aside (at full strength it overrode the regions; scaled by region it was barely visible). The work stays on the `terrain-diffusion` branch.
 - **New islands (first pass):** five, of 10–40 km, 50–200 km off the coast, each its own kind: Frostholm (off the North, cold), Ember Isle (off the Northeast, a young volcano), Hammerfall (off the Southeast, a crater lagoon), Sunreef (off the South, warm and low) and Mistwood (off the Northwest, rain forest). Terrain Diffusion shapes their ground; reached by fast travel and flying until there are boats.
