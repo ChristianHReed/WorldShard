@@ -25,7 +25,7 @@ jobs:
           done
           if [ -f "$GITHUB_WORKSPACE/debug/travel-url.txt" ]; then
             cp "$GITHUB_WORKSPACE/debug/travel-check.mjs" /tmp/tool/
-            timeout 2400 node /tmp/tool/travel-check.mjs "$(cat "$GITHUB_WORKSPACE/debug/travel-url.txt")" "$GITHUB_WORKSPACE/debug/out/travel" "$GITHUB_WORKSPACE/debug/isle-views.json" || true
+            timeout 2400 node /tmp/tool/travel-check.mjs "$(cat "$GITHUB_WORKSPACE/debug/travel-url.txt")" "$GITHUB_WORKSPACE/debug/out/travel" "$GITHUB_WORKSPACE/debug/$(cat "$GITHUB_WORKSPACE/debug/travel-views.txt" 2>/dev/null || echo isle-views.json)" || true
           fi
       - name: Save to the branch
         run: |
