@@ -119,7 +119,7 @@ The plan, phase by phase, and every design decision so far: [docs/roadmap.md](do
 - [x] World generator ported to Rust (verified identical to the JS version)
 - [x] Rust game in Bevy, built for the web with WebAssembly by GitHub Actions
 - [x] Full-size world (Australia-sized island), streamed terrain, fly-through mode; scaled down by half on 2026-12-08 (#21)
-- [x] Real trees, bushes, rocks and small plants near the player (Quaternius Stylized Nature MegaKit, CC0; see [CREDITS.md](CREDITS.md))
+- [x] Trees, plants, buildings and a medieval farm made with the voxel engine's builders, following its asset rules (replacing the Quaternius models; see [CREDITS.md](CREDITS.md))
 - [x] Region borders, the Great Canyon and the Bridge City, landmarks, shadows, sky and clouds
 - [x] Phase 0: problem log, test builds per pull request, one-hour days, Home Screen app, desktop builds, WebGPU, Bevy 0.20
 - [x] Breaking and digging with the voxel engine (smooth until broken), saved

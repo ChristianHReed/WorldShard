@@ -244,6 +244,19 @@ impl MapTile {
                 }
             }
         }
+        // the Southeast farm: its fields, yard, buildings and track
+        let (fx, fz) = crate::models::farm::AT;
+        if mpp < 15.0 && near(fx, fz, 120.0) {
+            use crate::models::farm::{BARN, GARDEN, HOUSE, MELON, TRACK, TRACK_W, WHEAT, YARD};
+            let at = |x: f32, z: f32| (fx + x as f64, fz + z as f64);
+            for (r, c) in [(YARD, [0.55, 0.45, 0.33]), (WHEAT, [0.86, 0.72, 0.33]), (MELON, [0.30, 0.50, 0.22]), (GARDEN, [0.42, 0.30, 0.20]), (HOUSE, [0.72, 0.60, 0.36]), (BARN, [0.66, 0.55, 0.33])] {
+                let (cx, cz) = at((r.0 + r.2) / 2.0, (r.1 + r.3) / 2.0);
+                self.rect((cx, cz), (r.2 - r.0) as f64, (r.3 - r.1) as f64, 0.0, c);
+            }
+            for w in TRACK.windows(2) {
+                self.line(at(w[0].0, w[0].1), at(w[1].0, w[1].1), TRACK_W as f64, [0.62, 0.52, 0.36], 1.0);
+            }
+        }
         let o = &t.outpost;
         if near(o.x, o.z, 200.0) {
             // the fort keeps its real size: walls 90 m square
