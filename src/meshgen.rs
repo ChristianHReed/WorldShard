@@ -684,9 +684,16 @@ pub fn mine_sites() -> Vec<(f64, f64)> {
 }
 
 /// Where a new game starts: the Southwest grasslands, looking at the peaks.
+/// Where a new game starts: in the Southwest grasslands, on the bench below the scarp (which is centred on the
+/// design's start point), 1 km back from it and 300 m toward Plateau Fall (at full size; scaled with the world),
+/// so the start looks across at the scarp with the fall ahead and to the right, and the peaks beyond.
 pub fn spawn_point() -> (f64, f64) {
     let (mx, my) = pol(150.0, 232.0);
-    to_world(mx, my)
+    let (cx, cz) = to_world(mx, my);
+    // downhill (the scarp's lower side) and along the scarp toward the fall
+    let a = 150f64.to_radians();
+    let (dx, dz) = (a.cos(), a.sin());
+    (cx + (dx * 1000.0 + dz * 300.0) * S, cz + (dz * 1000.0 - dx * 300.0) * S)
 }
 
 fn cell_seed(ci: i64, cj: i64, salt: i64) -> u64 {
