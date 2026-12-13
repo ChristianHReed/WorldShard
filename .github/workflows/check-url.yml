@@ -23,6 +23,10 @@ jobs:
             name=$(echo "$u" | sed -E 's#.*/pr/([0-9]+)/?#pr\1#; s#.*WorldShard/?$#live#')
             timeout 900 node /tmp/tool/webgpu-check.mjs "$u" "$GITHUB_WORKSPACE/debug/out/$name" 2>&1 | tee "$GITHUB_WORKSPACE/debug/out/$name.txt" || true
           done
+          if [ -f "$GITHUB_WORKSPACE/debug/travel-url.txt" ]; then
+            cp "$GITHUB_WORKSPACE/debug/travel-check.mjs" /tmp/tool/
+            timeout 2400 node /tmp/tool/travel-check.mjs "$(cat "$GITHUB_WORKSPACE/debug/travel-url.txt")" "$GITHUB_WORKSPACE/debug/out/travel" "$GITHUB_WORKSPACE/debug/isle-views.json" || true
+          fi
       - name: Save to the branch
         run: |
           git config user.name "github-actions[bot]"
