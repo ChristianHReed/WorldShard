@@ -3,7 +3,18 @@ conditioning 105x105 cells of 23040 m, heights -2000..4051 m
   warnings.warn(
 Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
 Missing WorldClim files.
-Download from https://geodata.ucdavis.edu/climate/worldclim/2_1/base/wc2.1_10m_bio.zip? [y/N]: Traceback (most recent call last):
+Download from https://geodata.ucdavis.edu/climate/worldclim/2_1/base/wc2.1_10m_bio.zip? [y/N]: Downloading https://geodata.ucdavis.edu/climate/worldclim/2_1/base/wc2.1_10m_bio.zip...
+Extracting...
+Done.
+Traceback (most recent call last):
+  File "rasterio/_base.pyx", line 311, in rasterio._base.DatasetBase.__init__
+  File "rasterio/_base.pyx", line 222, in rasterio._base.open_dataset
+  File "rasterio/_err.pyx", line 359, in rasterio._err.exc_wrap_pointer
+rasterio._err.CPLE_OpenFailedError: data/global/etopo_10m.tif: No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
   File "/home/runner/work/WorldShard/WorldShard/tools/diffusion/generate.py", line 145, in <module>
     main()
   File "/home/runner/work/WorldShard/WorldShard/tools/diffusion/generate.py", line 76, in main
@@ -16,9 +27,14 @@ Download from https://geodata.ucdavis.edu/climate/worldclim/2_1/base/wc2.1_10m_b
   File "/tmp/td/terrain_diffusion/inference/synthetic_map.py", line 187, in make_synthetic_map_factory
     stats = _compute_map_stats(frequency_mult, drop_water_pct)
             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/tmp/td/terrain_diffusion/inference/synthetic_map.py", line 52, in _compute_map_stats
-    _ensure_wc_files()
-  File "/tmp/td/terrain_diffusion/inference/synthetic_map.py", line 28, in _ensure_wc_files
-    response = input(f"Download from {WC_URL}? [y/N]: ").strip().lower()
-               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-EOFError: EOF when reading a line
+  File "/tmp/td/terrain_diffusion/inference/synthetic_map.py", line 54, in _compute_map_stats
+    elev_img = rasterio.open("data/global/etopo_10m.tif").read(1)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/rasterio/env.py", line 463, in wrapper
+    return f(*args, **kwds)
+           ^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/rasterio/__init__.py", line 356, in open
+    dataset = DatasetReader(path, driver=driver, sharing=sharing, **kwargs)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "rasterio/_base.pyx", line 313, in rasterio._base.DatasetBase.__init__
+rasterio.errors.RasterioIOError: data/global/etopo_10m.tif: No such file or directory
