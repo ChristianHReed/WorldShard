@@ -84,7 +84,7 @@ Design note: `world-design/quarter-size-and-islands.md` in the WorldShard projec
 - **Map grid:** 50 km squares with 5 km squares inside, over the whole ocean out to the Cloudwall: 110 × 110 squares, columns A–Z then AA… to DF, rows 1–110 (the island's centre is BD56).
 - **Release:** its own pull request; the designer tries the preview before it goes live.
 - **Terrain Diffusion on the main island:** set aside (at full strength it overrode the regions; scaled by region it was barely visible). The work stays on the `terrain-diffusion` branch.
-- **New islands (first pass):** five, of 10–40 km, 50–200 km off the coast, each its own kind: Frostholm (off the North, cold), Ember Isle (off the Northeast, a young volcano), Hammerfall (off the Southeast, a crater lagoon), Sunreef (off the South, warm and low) and Mistwood (off the Northwest, rain forest). Terrain Diffusion shapes their ground; reached by fast travel and flying until there are boats.
+- **New islands (first pass):** five, of 15–35 km, 200–300 km off the coast (first placed 60–90 km out; the designer moved them further), each its own kind: Frostholm (off the North, cold), Ember Isle (off the Northeast, a young volcano), Hammerfall (off the Southeast, a crater lagoon), Sunreef (off the South, warm and low) and Mistwood (off the Northwest, rain forest). Terrain Diffusion shapes their ground; reached by fast travel and flying until there are boats.
 
 ## Phases
 | # | Phase | Playable at the end |

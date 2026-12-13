@@ -28,9 +28,9 @@ fn main() -> std::io::Result<()> {
     }
     eprintln!("{} terrain chunks, {} triangles, built in {:.2?}", keys.len(), tris, t1.elapsed());
 
-    // preview: 1 pixel = 1 km over ±550 km (at a quarter size)
+    // preview: 1 pixel = 1.6 km over ±880 km (at a quarter size): the island and the islands round it
     const N: usize = 1100;
-    let step = 4000.0 * S;
+    let step = 6400.0 * S;
     let o = -(N as f64) / 2.0 * step;
     let mut ppm = Vec::with_capacity(N * N * 3 + 32);
     write!(ppm, "P6\n{N} {N}\n255\n")?;

@@ -87,7 +87,34 @@ pub fn places(t: &Terrain) -> Vec<Place> {
     if let Some(arch) = &t.natural_arch {
         out.push(Place { name: "The Windcut Arch".into(), sub: "A natural stone bridge above the badlands".into(), x: arch.x, z: arch.z });
     }
+    // the islands out in the Rim Sea
+    for i in &t.full().isles.list {
+        if let Some((x, z)) = isle_spot(t, i) {
+            out.push(Place { name: i.name.into(), sub: i.desc.into(), x, z });
+        }
+    }
     out
+}
+
+/// A spot on one of the outer islands: on dry, gentle ground on its side facing the main island (so you look back
+/// toward the peaks), a little way in from the shore.
+fn isle_spot(t: &Terrain, i: &crate::worldgen::isles::Isle) -> Option<(f64, f64)> {
+    let (cx, cz) = (i.x * S, i.z * S);
+    let toward = (-cz).atan2(-cx);
+    for k in 0..36 {
+        // toward the main island first, then turning either way
+        let a = toward + (k / 2) as f64 * 0.17 * if k % 2 == 0 { 1.0 } else { -1.0 };
+        let rim = i.outline(a) * S;
+        for f in [0.8, 0.7, 0.88, 0.6, 0.93] {
+            let (x, z) = (cx + a.cos() * rim * f, cz + a.sin() * rim * f);
+            let s = t.sample(x, z);
+            let steep = (t.height(x + 6.0, z) - t.height(x - 6.0, z)).abs() + (t.height(x, z + 6.0) - t.height(x, z - 6.0)).abs();
+            if s.water.is_none() && s.h > 2.0 && s.glow == 0.0 && steep < 4.0 {
+                return Some((x, z));
+            }
+        }
+    }
+    None
 }
 
 /// A spot on the Needles' islet, clear of the spires, looking at them.
@@ -156,7 +183,7 @@ mod tests {
     fn every_region_has_a_place_on_dry_land() {
         let t = Terrain::new();
         let ps = places(&t);
-        assert_eq!(ps.len(), 1 + REGIONS.len() + 16, "{:?}", ps.iter().map(|p| &p.name).collect::<Vec<_>>());
+        assert_eq!(ps.len(), 1 + REGIONS.len() + 16 + 5, "{:?}", ps.iter().map(|p| &p.name).collect::<Vec<_>>());
         let sisters = ps.iter().find(|p| p.name == "The Three Sisters").unwrap();
         let sentinel = ps.iter().find(|p| p.name == "Lone Sentinel").unwrap();
         let fall = ps.iter().find(|p| p.name == "Plateau Fall").unwrap();

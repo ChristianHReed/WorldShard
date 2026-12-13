@@ -27,6 +27,7 @@ width keep their real size.
 - **Shadows:** sun shadows near the player (trees, rocks, hills), the giants' shadows across the land, and soft shading in hollows.
 - **Sky:** drifting clouds (puffy low clouds and high streaks), the sun's glow, the moon and stars at night. The Cloudwall towers about 175 km high at the edge of the Rim Sea, so it shows above the horizon.
 - **Biomes:** each region has its own ground colours, plants, rocks and air: mist in the South forest and Northwest swamp (thickest in the morning), dust over the Northeast desert, clear air in the North and Southwest.
+- **Islands:** five islands out in the Rim Sea, each its own kind: Frostholm, Ember Isle, Hammerfall, Sunreef and Mistwood (their ground from Terrain Diffusion).
 - **Map and fast travel:** the Map button (or M) shows the island; travel to a named place or tap any spot.
 - **Settings:** sliders for land view distance, land detail, trees and rocks, grass and plants, and shadows.
 - **Regions' landforms:** North high knife-edged rock mountains and canyons; Northeast a high plateau of stepped mesas, tall dunes and volcanic cones; Southeast soft rolling hills; South steep tall wooded hills and ravines; Southwest flat plains with lone rock domes; Northwest flat low wetland. The region borders rise as ridgelines.
