@@ -1,6 +1,6 @@
 # WorldShard: Rust code
 
-The code lives in the GitHub repo **ChristianHReed/WorldShard** (https://github.com/ChristianHReed/WorldShard). The repo is the up-to-date copy; this page is a map of it. Updated 2026-12-08.
+The code lives in the GitHub repo **ChristianHReed/WorldShard** (https://github.com/ChristianHReed/WorldShard). The repo is the up-to-date copy; this page is a map of it. Updated 2026-12-13.
 
 - **Live game** (built from `main`): https://christianhreed.github.io/WorldShard/
 - **Test builds:** each open pull request gets its own copy at `https://christianhreed.github.io/WorldShard/pr/<number>/`, with its own save.
@@ -49,6 +49,19 @@ Four pull requests, merged together:
 | #19 Gathering, tools and toppling | Pieces picked up by walking over them (wood, stone, soil, in litres, saved as `inv`); hands, axe, pick and shovel (the Tool button or T); grass and small plants go where you dig; trees whose foot is dug out topple. Water and flying pieces keep their pace when frames are slow. |
 | #21 Half-size world | `src/world.rs`: the world the game uses is the generator's at half size (looked up at twice the distance, heights halved; scaled copies of the bridge, city and landmarks), and everything uses it. Thresholds tied to heights and distances scale with it. Saves become v3; older saves open at the same spot without their breakage. |
 
+## Added on 2026-12-13 (live)
+
+| PR | What it added |
+|---|---|
+| #24 Map and grid | The pinch-zoom map drawn from straight above, with the lettered grid. |
+| #26, #27 Southwest and Northeast landforms | Rock domes, the scarp, Dry Creek, sinkhole oases and the Windcut Arch (another session). |
+| #28 Southwest | The Flower Basin, the Standing Stones and Plateau Fall's water; the scarp's bench kept above the sea; the arch's crown drawn. |
+| #29 The start | Plateau Fall moved off the start; the start moved back onto the bench below the scarp. |
+| #25 Voxel assets and the farm | Every model rebuilt with the voxel engine's builders (`src/models/`), and the Southeast farm. |
+| #30 Quarter size | `S` = 0.25: the world at a quarter of its first size; the grid out to the Cloudwall (50 km squares, columns A–DF); saves v4. |
+| #31 Islands | Five islands in the Rim Sea (`src/worldgen/isles.rs`), their ground from Terrain Diffusion. |
+| Taller islands | Frostholm, Hammerfall and Mistwood about two and a half times taller; Frostholm mostly bare rock and snow; Hammerfall's ring cliffs outside and in. |
+
 ## World numbers
 
 The whole world was scaled down by half on 2026-12-08 (#21) and by half again on 2026-12-13, to a quarter of its first size (`S` = 0.25 in `src/world.rs`). Trees, plants, houses, the farm, the ruined fort, the standing stones, the player and the bridge deck's width keep their real size.
@@ -76,11 +89,11 @@ The whole world was scaled down by half on 2026-12-08 (#21) and by half again on
 The game saves itself in the browser as you play. **Save file** gives you that save as a file; on phones it opens the share menu, so you can choose Google Drive. **Open save** loads a save file back in. No connector is used.
 
 ```json
-{"game":"WorldShard","v":3,"fly":false,"y":0,"x":-452869,"z":261464,"yaw":1.05,"pitch":-0.05,"hours":9,"day":1,"visited":["Southwest"],"playSec":0,"savedAt":0,"inv":[0,0,0],"edits":[]}
+{"game":"WorldShard","v":4,"fly":false,"y":0,"x":-226613,"z":130922,"yaw":1.05,"pitch":-0.05,"hours":9,"day":1,"visited":["Southwest"],"playSec":0,"savedAt":0,"inv":[0,0,0],"edits":[]}
 ```
 
-`edits` lists every blow that broke or dug something, eight numbers each: kind (0 a thing, 1 the ground, 2 lava hardened to rock, 3 a tree that toppled), its cell or patch (two numbers), which thing in the cell, where the blow landed (three numbers, to the millimetre) and its size. `inv` is what was gathered (wood, stone and soil, in litres). Version 3 is the half-size world (#21): a v2 save (from before 2026-12-08) opens at the same spot on the half-size island, without its breakage; v1 saves from the first small world are moved the same way.
+`edits` lists every blow that broke or dug something, eight numbers each: kind (0 a thing, 1 the ground, 2 lava hardened to rock, 3 a tree that toppled), its cell or patch (two numbers), which thing in the cell, where the blow landed (three numbers, to the millimetre) and its size. `inv` is what was gathered (wood, stone and soil, in litres). Version 4 is the quarter-size world (#30, 2026-12-13): v3 saves (half-size), v2 saves (full-size) and v1 saves (the first small world) open at the same spot on the quarter-size island, without their breakage.
 
 ## Web download
 
-The game code is about 25 MB (8 MB compressed) for WebGL and 23 MB (7.4 MB compressed) for WebGPU, also kept in pieces under 15 MB for hosts with file-size limits, plus about 13 MB of models and textures.
+The game code is about 25 MB (8 MB compressed) for WebGL and 23 MB (7.4 MB compressed) for WebGPU, also kept in pieces under 15 MB for hosts with file-size limits (measured 2026-12-08). Since #25 the models are made in code rather than downloaded, and the islands' relief adds about 1.4 MB (1 MB compressed).

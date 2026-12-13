@@ -486,7 +486,37 @@ mod isle_tests {
             m
         };
         assert!(top(Kind::Atoll) < 60.0, "Sunreef {:.0} m", top(Kind::Atoll));
-        assert!(top(Kind::Frost) > 250.0 && top(Kind::Mist) > 250.0, "Frostholm {:.0} m, Mistwood {:.0} m", top(Kind::Frost), top(Kind::Mist));
+        // tall enough to stand out from the sea (made taller after the quarter size left them low)
+        assert!(top(Kind::Frost) > 1_200.0 && top(Kind::Mist) > 1_100.0, "Frostholm {:.0} m, Mistwood {:.0} m", top(Kind::Frost), top(Kind::Mist));
+        // Hammerfall's ring: cliffs a few hundred metres high, steep on the way up from the sea
+        let h = by(Kind::Crater);
+        let (mut rim, mut climb) = (f64::MIN, 0.0f64);
+        let a = 0.6 + std::f64::consts::PI; // across from the gap to the sea
+        let mut prev = None;
+        for k in 0..400 {
+            let d = h.r * S * (0.3 + 1.0 * k as f64 / 400.0);
+            let g = t.height(h.x * S + a.cos() * d, h.z * S + a.sin() * d);
+            rim = rim.max(g);
+            if let Some(p) = prev {
+                climb = climb.max((p - g) / (h.r * S / 400.0));
+            }
+            prev = Some(g);
+        }
+        assert!(rim > 400.0 && climb > 0.8, "Hammerfall's rim {rim:.0} m, steepest {climb:.2}");
+        // Frostholm: snow on its upper slopes, little green
+        let f = by(Kind::Frost);
+        let (mut land, mut white) = (0, 0);
+        for a in 0..72 {
+            for k in 1..10 {
+                let an = a as f64 / 72.0 * std::f64::consts::TAU;
+                let s = t.sample(f.x * S + an.cos() * f.r * S * k as f64 / 10.0, f.z * S + an.sin() * f.r * S * k as f64 / 10.0);
+                if s.water.is_none() && s.h > 2.0 {
+                    land += 1;
+                    white += (s.col.iter().all(|&c| c > 0.75)) as i32;
+                }
+            }
+        }
+        assert!(white * 8 > land, "Frostholm's snow: {white} of {land}");
         // Frostholm's sea stacks stand out of the water
         let f = by(Kind::Frost);
         assert!(!f.stacks.is_empty());
@@ -506,6 +536,63 @@ mod isle_tests {
         let k = lod::select([cx, 2_000.0, cz], 2_000.0).into_iter().find(|k| k.distance_to(cx, cz) > 400_000.0 && k.distance_to(0.0, 0.0) > LAND_R + 1.0);
         if let Some(k) = k {
             assert!(k.ocean_only() || crate::worldgen::isles::ISLE_SPOTS.iter().any(|&(x, z, r)| k.distance_to(x * S, z * S) <= r * S));
+        }
+    }
+
+    /// Prints each island's top and how much of its land is snow, bare rock or green (run with --nocapture).
+    #[test]
+    #[ignore]
+    fn isle_look() {
+        let t = Terrain::new();
+        for i in &t.full().isles.list {
+            let (cx, cz, r) = (i.x * S, i.z * S, i.r * S * 1.3);
+            let (mut n, mut top, mut snow, mut rock, mut green, mut steep) = (0, f64::MIN, 0, 0, 0, 0);
+            let step = 150.0;
+            let mut z = -r;
+            while z < r {
+                let mut x = -r;
+                while x < r {
+                    let s = t.sample(cx + x, cz + z);
+                    if s.water.is_none() && s.h > 2.0 {
+                        n += 1;
+                        top = top.max(s.h);
+                        let [cr, cg, cb] = s.col;
+                        if cr > 0.75 && cg > 0.75 && cb > 0.75 {
+                            snow += 1;
+                        } else if cg > cr * 1.08 && cg > cb * 1.08 {
+                            green += 1;
+                        } else {
+                            rock += 1;
+                        }
+                        let h2 = t.height(cx + x + 30.0, cz + z);
+                        if ((h2 - s.h) / 30.0).abs() > 0.6 {
+                            steep += 1;
+                        }
+                    }
+                    x += step;
+                }
+                z += step;
+            }
+            // a top-down picture: ground colour with light from the north-west
+            let px = 300usize;
+            let mut img = Vec::with_capacity(px * px * 3);
+            for j in 0..px {
+                for k in 0..px {
+                    let (x, z) = (cx - r + 2.0 * r * k as f64 / px as f64, cz - r + 2.0 * r * j as f64 / px as f64);
+                    let s = t.sample(x, z);
+                    let d = 2.0 * r / px as f64;
+                    let (hx, hz) = (t.height(x + d, z) - t.height(x - d, z), t.height(x, z + d) - t.height(x, z - d));
+                    let shade = if s.water.is_some() { 1.0 } else { (1.0 - (hx + hz) / (2.0 * d) * 1.5).clamp(0.35, 1.4) };
+                    for c in s.col {
+                        img.push(((c as f64) * shade * 255.0).clamp(0.0, 255.0) as u8);
+                    }
+                }
+            }
+            let mut f = format!("P6 {px} {px} 255\n").into_bytes();
+            f.extend(img);
+            std::fs::write(format!("/tmp/isle-{}.ppm", i.name.replace(' ', "-")), f).unwrap();
+            let p = |k: i32| 100.0 * k as f64 / n.max(1) as f64;
+            println!("{:<11} top {:>5.0} m  land {:>6.0} km²  snow {:>3.0}%  rock {:>3.0}%  green {:>3.0}%  steep {:>3.0}%", i.name, top, n as f64 * step * step / 1e6, p(snow), p(rock), p(green), p(steep));
         }
     }
 }
