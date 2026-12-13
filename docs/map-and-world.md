@@ -89,6 +89,19 @@ Names are first pass.
 - **Southwest landforms** (from the landform doc, `world-design/landform-improvements.md`): fifteen sandstone domes, among them **The Three Sisters** and **Lone Sentinel**; a scarp with **Plateau Fall**, a waterfall about 27 m high from a spring pool on top into a plunge pool at the foot of the scarp, about 225 m along the scarp to the right of the start (which is on the bench below, 250 m back from the scarp); the **Dry Creek**; **The Flower Basin**, a shallow hollow about 450 m across with a seasonal lake in the middle and a thick meadow of wild flowers round it; and **The Standing Stones**, a ring of thirteen stones 28 m across below the Three Sisters (two of them fallen).
 - **Northeast landforms:** two steep-walled sinkhole oases with deep pools (**Dune Sinkhole**, **Badlands Sinkhole**) and **The Windcut Arch**, a broad natural stone arch over the badlands.
 
+## Islands in the Rim Sea (v1.5, first pass)
+Five islands of their own kinds, 200–300 km off the coast, one off each side but the Southwest (decided 2026-12-13). Each faces a different stretch of the Cloudwall, so its weather suits it. Their ground comes from Terrain Diffusion's detailed stage (one height every 90 m), cut to each island's outline; their landmarks are the game's own. They can be reached by fast travel and flying until there are boats.
+
+| Island | Off | Grid square | Size | What it is like |
+|---|---|---|---|---|
+| **Frostholm** | the North, 260 km out | BC41 | about 25 km long | Cold and windswept: grey rock, moss in the hollows, snow on the heights (to about 440 m), fjords winding in, sea stacks off its cliffs. Sparse pines. |
+| **Ember Isle** | the Northeast, 200 km out | BN49 | about 25 km | A young volcano: a dark basalt cone about 600 m high with lava glowing in its crater, ash on its slopes, a little green lower down, black sand beaches. |
+| **Hammerfall** | the Southeast, 220 km out | BP60 | about 30 km | A ring of cliffs up to about 230 m round a flooded crater lagoon, open to the sea on the south-east; grass on the ring's top, cracked grey stone in its cliffs. Left from when Thor's hammer broke the Earth. |
+| **Sunreef** | the South, 300 km out | BA70 | about 15 km | Low and warm (under 35 m): white sand all round a shallow turquoise lagoon that opens to the sea on the south-west, green inland. |
+| **Mistwood** | the Northwest, 230 km out | AR48 | about 35 km | Always raining: steep, deeply cut hills under thick wet forest, dark rock where it is too steep for trees, inlets winding far in. |
+
+Their plants are, for now, the plants of the region each lies off; palms for Sunreef and giant mossy trees for Mistwood are to come.
+
 ## Regions
 6 regions arranged around the central peaks, each with its own native inhabitants, nature and geography. Tone is mixed by region. Working names are compass directions until renamed.
 

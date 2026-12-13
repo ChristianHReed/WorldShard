@@ -407,3 +407,90 @@ mod view_spots {
         println!("arch: x {:.0} z {:.0} y {:.0} yaw {:.3}", x * 2.0, z * 2.0, (t.height(x, z) + 300.0) * 2.0, yaw);
     }
 }
+
+#[cfg(test)]
+mod isle_tests {
+    use super::*;
+    use crate::lod;
+    use crate::worldgen::isles::{Kind, ISLE_SPOTS};
+
+    #[test]
+    fn the_islands_stand_out_in_the_sea() {
+        let t = Terrain::new();
+        let isles = &t.full().isles.list;
+        assert_eq!(isles.len(), 5);
+        let places = crate::places::places(&t);
+        for (i, &(x, z, reach)) in isles.iter().zip(ISLE_SPOTS.iter()) {
+            // the quick list of where they are matches them
+            assert_eq!((i.x, i.z, i.reach()), (x, z, reach), "{}", i.name);
+            let (cx, cz) = (i.x * S, i.z * S);
+            // 200-300 km off the coast (a quarter size), on the grid, with open sea between
+            let r = cx.hypot(cz);
+            assert!(r > LAND_R && r < crate::maptiles::GRID_HALF, "{} at {:.0} km", i.name, r / 1000.0);
+            let mid = ((cx + cx * LAND_R / r) * 0.5, (cz + cz * LAND_R / r) * 0.5);
+            assert!(t.sample(mid.0, mid.1).water.is_some(), "open sea between {} and the island", i.name);
+            // just past its reach, toward the island, nothing can be there
+            let gap = (r - reach * S - 2_000.0) / r;
+            assert!(land_near(cx, cz, 0.0) && !land_near(cx * gap, cz * gap, 0.0), "{}", i.name);
+            // a fast-travel place on dry land, named for it
+            let p = places.iter().find(|p| p.name == i.name).unwrap_or_else(|| panic!("no place for {}", i.name));
+            let s = t.sample(p.x, p.z);
+            assert!(s.water.is_none() && s.h > 2.0, "{}: place in water or at {:.1} m", i.name, s.h);
+            assert_eq!(t.place_name(p.x, p.z).0, i.name);
+            assert_eq!(s.region, i.region);
+            // well out from it, the open sea
+            let far = t.sample(cx + i.r * S * 2.5, cz);
+            assert!(far.water.is_some() && far.h < -20.0, "{}: {:.0} m out past it", i.name, far.h);
+        }
+        let by = |k: Kind| isles.iter().find(|i| i.kind == k).unwrap();
+        let mid_h = |k: Kind| {
+            let i = by(k);
+            (t.sample(i.x * S, i.z * S), t.height(i.x * S, i.z * S))
+        };
+        // Ember Isle: a tall cone with lava glowing in its crater
+        let (s, _) = mid_h(Kind::Ember);
+        assert!(s.glow > 0.5, "Ember Isle's crater glows: {}", s.glow);
+        let e = by(Kind::Ember);
+        let shoulder = t.height(e.x * S + e.r * S * 0.08, e.z * S);
+        assert!(shoulder > 2_000.0 * S, "Ember Isle's cone: {shoulder:.0} m");
+        // Hammerfall and Sunreef: a lagoon in the middle
+        for k in [Kind::Crater, Kind::Atoll] {
+            let (s, h) = mid_h(k);
+            assert!(s.water == Some(0.0) && h < -2.0, "{}'s lagoon: {h:.1} m", by(k).name);
+        }
+        // Sunreef is low; Frostholm and Mistwood are high
+        let top = |k: Kind| {
+            let i = by(k);
+            let mut m = f64::MIN;
+            for a in 0..36 {
+                for f in [0.2, 0.4, 0.6, 0.8] {
+                    let an = a as f64 / 36.0 * std::f64::consts::TAU;
+                    m = m.max(t.height(i.x * S + an.cos() * i.r * S * f, i.z * S + an.sin() * i.r * S * f));
+                }
+            }
+            m
+        };
+        assert!(top(Kind::Atoll) < 60.0, "Sunreef {:.0} m", top(Kind::Atoll));
+        assert!(top(Kind::Frost) > 250.0 && top(Kind::Mist) > 250.0, "Frostholm {:.0} m, Mistwood {:.0} m", top(Kind::Frost), top(Kind::Mist));
+        // Frostholm's sea stacks stand out of the water
+        let f = by(Kind::Frost);
+        assert!(!f.stacks.is_empty());
+        let standing = f.stacks.iter().filter(|&&(sx, sz, _, _)| t.height((f.x + sx) * S, (f.z + sz) * S) > 10.0).count();
+        assert!(standing >= f.stacks.len() / 2, "{standing} of {} stacks stand", f.stacks.len());
+    }
+
+    #[test]
+    fn far_chunks_over_an_island_are_not_open_sea() {
+        let t = Terrain::new();
+        let i = &t.full().isles.list[2];
+        let (cx, cz) = (i.x * S, i.z * S);
+        let keys = lod::select([cx, 2_000.0, cz], 2_000.0);
+        let over = keys.iter().filter(|k| k.distance_to(cx, cz) == 0.0).collect::<Vec<_>>();
+        assert!(!over.is_empty() && over.iter().all(|k| !k.ocean_only()));
+        // and one far from any land is
+        let k = lod::select([cx, 2_000.0, cz], 2_000.0).into_iter().find(|k| k.distance_to(cx, cz) > 400_000.0 && k.distance_to(0.0, 0.0) > LAND_R + 1.0);
+        if let Some(k) = k {
+            assert!(k.ocean_only() || crate::worldgen::isles::ISLE_SPOTS.iter().any(|&(x, z, r)| k.distance_to(x * S, z * S) <= r * S));
+        }
+    }
+}
