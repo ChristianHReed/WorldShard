@@ -64,7 +64,7 @@ The whole world was scaled down by half on 2026-12-08 (#21). Trees, plants, hous
 - **Landmarks:** waterfalls about 25 m, the tallest Needle 190 m; the ruined fort keeps its real size on 120 m of levelled ground.
 - **Axes:** +x is east, +z is south (north is −z), and y is up.
 - **Clock:** a game day is one real hour: 40 minutes of daylight and 20 of night.
-- **Player speeds:** walk 5.5 m/s, run 13, swim 3.5 (7 when swimming fast). Start point: Southwest grasslands, facing the peaks.
+- **Player speeds:** walk 5.5 m/s, run 13, swim 3.5 (7 when swimming fast). Start point: Southwest grasslands, on the bench below the scarp, facing the peaks, with Plateau Fall ahead to the right (`spawn_point`).
 - **Fly-through mode (testing):** F or the Fly button. Speeds are 30 m/s, 300 m/s, 3 km/s and 30 km/s, up to 1,500 km high.
 - **Map grid (first pass):** 100 km squares A–V west to east and 1–22 north to south, 1,100 km either side of the centre, each split into 10 km squares: "C4-37". The compass shows yours.
 - **Breaking:** a blow knocks out a ball of 0.35 m radius from a thing, or 0.45 m from the ground; dug ground goes 3 m deep.
