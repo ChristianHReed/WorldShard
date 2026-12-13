@@ -1,4 +1,5 @@
 //! Engine-independent world generation.
+pub mod basemap;
 pub mod borders;
 pub mod features;
 pub mod island;

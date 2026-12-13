@@ -15,5 +15,9 @@ path = "src/bin/mapgen.rs"
 name = "diffusion_cond"
 path = "src/bin/diffusion_cond.rs"
 
+[[bin]]
+name = "diffusion_delta"
+path = "src/bin/diffusion_delta.rs"
+
 [profile.release]
 opt-level = 3
