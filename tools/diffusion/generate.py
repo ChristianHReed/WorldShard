@@ -80,6 +80,26 @@ def main():
 
     size = n * LATENT_PER_CELL
     i0 = j0 = PADDING * LATENT_PER_CELL
+    if a.test:
+        # time one band of rows across the middle of the island, and stop
+        mid = (size // 2 // BAND) * BAND
+        cells = cond[mid // LATENT_PER_CELL : (mid + BAND - 1) // LATENT_PER_CELL + 1]
+        cols = np.where((cells > -300).any(axis=0))[0]
+        c0, c1 = max(0, cols[0] - 1) * LATENT_PER_CELL, min(n, cols[-1] + 2) * LATENT_PER_CELL
+        with world:
+            t0 = time.time()
+            e = lowfreq_elevation(world, i0 + mid, j0 + c0, i0 + mid + BAND, j0 + c1)
+            took = time.time() - t0
+        bands = sum(1 for r in range(0, size, BAND) if (cond[r // LATENT_PER_CELL : (r + BAND - 1) // LATENT_PER_CELL + 1] > -300).any())
+        print(f"test band: {BAND} x {c1 - c0} latent pixels in {took:.0f} s, elevation {e.min():.0f}..{e.max():.0f} m", flush=True)
+        print(f"the whole island: {bands} bands like it, about {bands * took / 3600:.1f} h", flush=True)
+        try:
+            from PIL import Image
+
+            Image.fromarray(shade(e, meta["cell_m"] / LATENT_PER_CELL)).save(os.path.join(a.dir, "test-band.png"))
+        except Exception as ex:
+            print(f"no preview: {ex}")
+        return
     prog = os.path.join(a.dir, "progress.npz")
     if os.path.exists(prog):
         p = np.load(prog)
