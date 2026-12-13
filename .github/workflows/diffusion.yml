@@ -40,7 +40,9 @@ jobs:
           if [ "$mode" = "test" ]; then extra="--test"; fi
           set -o pipefail
           # (it asks once whether to fetch WorldClim's climate grids, used for its stand-in climate)
-          printf 'y\n' | python tools/diffusion/generate.py tools/diffusion/out --hours 5.0 $extra 2>&1 | tee tools/diffusion/out/log.txt
+          # (run from the model's checkout: it reads its own data/global files by relative path)
+          out="$GITHUB_WORKSPACE/tools/diffusion/out"
+          (cd /tmp/td && printf 'y\n' | python "$GITHUB_WORKSPACE/tools/diffusion/generate.py" "$out" --hours 5.0 $extra) 2>&1 | tee "$out/log.txt"
       - name: Save the result to the branch
         if: always()
         run: |
