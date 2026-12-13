@@ -1,0 +1,14 @@
+[1.9s] console.log: %cWARN%c /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy_render-0.20.1/src/renderer/mod.rs:313%c The selected adapter is using a driver that only supports software rendering. This is likely to be very slow. See https://bevy.org/learn/errors/b0006/ color: orange; background: #4
+[1.9s] console.log: %cWARN%c /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy_pbr-0.20.1/src/ssao/mod.rs:68%c ScreenSpaceAmbientOcclusionPlugin not loaded. GPU lacks support: Limits::max_storage_textures_per_shader_stage is less than 5. color: orange; background: #444 color: gray; font-style: ital
+[9.6s] world drawing
+[283.1s] 40a-isle-frostholm: 117/117 built, 62 in view, 117 kept
+[525.8s] 40b-isle-ember-isle: 130/130 built, 64 in view, 130 kept
+[693.6s] 40c-isle-hammerfall: 106/106 built, 62 in view, 106 kept
+[953.0s] 40d-isle-sunreef: 150/150 built, 71 in view, 150 kept
+[964.9s] console.error: Failed to load resource: the server responded with a status of 404 ()
+[964.9s] console.log: %cERROR%c /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy_asset-0.20.1/src/server/mod.rs:432%c Path not found: assets/models/Grass_Wispy_Short.gltf color: red; background: #444 color: gray; font-style: italic color: inherit
+[964.9s] console.error: Failed to load resource: the server responded with a status of 404 ()
+[964.9s] console.log: %cERROR%c /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy_asset-0.20.1/src/server/mod.rs:432%c Path not found: assets/models/Grass_Wispy_Tall.gltf color: red; background: #444 color: gray; font-style: italic color: inherit
+[964.9s] console.error: Failed to load resource: the server responded with a status of 404 ()
+[964.9s] console.log: %cERROR%c /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy_asset-0.20.1/src/server/mod.rs:432%c Path not found: assets/models/Plant_7_Big.gltf color: red; background: #444 color: gray; font-style: italic color: inherit
+[1132.6s] 40e-isle-mistwood: 108/108 built, 57 in view, 108 kept
