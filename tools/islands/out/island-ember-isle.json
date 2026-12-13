@@ -1,0 +1,10 @@
+{
+ "name": "ember-isle",
+ "width": 444,
+ "height": 444,
+ "metres_per_px": 90,
+ "conditioning_m": 300.0,
+ "model": "xandergos/terrain-diffusion-90m",
+ "seed": 20261213,
+ "seconds": 230
+}

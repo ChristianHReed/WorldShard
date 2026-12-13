@@ -1,0 +1,10 @@
+{
+ "name": "sunreef",
+ "width": 266,
+ "height": 266,
+ "metres_per_px": 90,
+ "conditioning_m": 40.0,
+ "model": "xandergos/terrain-diffusion-90m",
+ "seed": 20261213,
+ "seconds": 159
+}
