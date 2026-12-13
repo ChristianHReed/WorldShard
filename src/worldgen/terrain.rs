@@ -856,9 +856,12 @@ impl Terrain {
         // lip, a short run to the edge, the fall, and a plunge pool in a
         // gorge cut back into the scarp (first pass).
         if let Some(edge) = &t.plateau_edge {
-            let mid = ((edge.start.0 + edge.end.0) * 0.5, (edge.start.1 + edge.end.1) * 0.5);
             let dl = edge.downhill.0.hypot(edge.downhill.1);
             let down = (edge.downhill.0 / dl, edge.downhill.1 / dl);
+            // the scarp is centred on the start: the fall is 900 m along it (450 m on the half-size island), to the
+            // start's right, so the start isn't at its foot
+            let along_scarp = -900.0;
+            let mid = ((edge.start.0 + edge.end.0) * 0.5 - down.1 * along_scarp, (edge.start.1 + edge.end.1) * 0.5 + down.0 * along_scarp);
             // find the face: the steepest drop on a line across the scarp, then
             // its top (the lip) and its foot
             let along = |a: f64| (mid.0 + down.0 * a, mid.1 + down.1 * a);

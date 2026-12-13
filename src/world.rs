@@ -336,6 +336,19 @@ mod southwest_tests {
             assert!(t.height(x, z) < f.bottom + 1.0, "{a} m out the ground is {:.1}, the pool {:.1}", t.height(x, z), f.bottom);
         }
         println!("fall: lip ({:.0}, {:.0}), top {:.1} m, bottom {:.1} m", f.lip.0, f.lip.1, f.top, f.bottom);
+        // the start is well away from the fall and its pools, on dry ground on the bench below the scarp, and the
+        // fall is in view when a new game starts (facing the peaks)
+        let (sx, sz) = crate::meshgen::spawn_point();
+        let to_lip = (f.lip.0 - sx).hypot(f.lip.1 - sz);
+        assert!(to_lip > 600.0 * S && to_lip < 2_400.0 * S, "the start is {to_lip:.0} m from the lip");
+        assert!((pf.lower.0 - sx).hypot(pf.lower.1 - sz) > 600.0 * S, "the start by the plunge pool");
+        assert!(t.sample(sx, sz).water.is_none(), "the start is in water");
+        let ground = t.height(sx, sz);
+        assert!(ground < f.top - 30.0 * S && ground > 0.0, "the start is at {ground:.1} m, the plateau {:.1} m", f.top);
+        let facing = (-sx).atan2(sz);
+        let to_fall = (f.lip.0 - sx).atan2(-(f.lip.1 - sz));
+        let turn = (to_fall - facing + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+        assert!(turn > 0.1 && turn < 0.7, "the fall is {:.0} degrees to the right of the start's view", turn.to_degrees());
     }
 
     #[test]
