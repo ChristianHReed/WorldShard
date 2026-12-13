@@ -881,15 +881,17 @@
     const l = Math.ceil(Math.log2((2 * info.root) / (info.tile * want)));
     return Math.max(0, Math.min(info.max, l));
   }
-  // the grid square a spot is in ("C4-37"), as the game names it (src/maptiles.rs)
-  const COLS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  // the grid square a spot is in ("BD56-37"), as the game names it (src/maptiles.rs): columns A..Z, then AA..AZ,
+  // BA.. as spreadsheet columns are
+  const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const col = (c) => (c < 26 ? LETTERS[c] : LETTERS[Math.floor(c / 26) - 1] + LETTERS[c % 26]);
   function gridRef(x, z) {
     if (!info) return null;
     const gx = x + info.gridHalf, gz = z + info.gridHalf, s = info.gridStep;
     const c = Math.floor(gx / s), r = Math.floor(gz / s);
     if (c < 0 || r < 0 || c >= info.gridN || r >= info.gridN) return null;
     const sub = (v, n) => Math.min(9, Math.max(0, Math.floor((v - n * s) / (s / 10))));
-    return `${COLS[c]}${r + 1}-${sub(gx, c)}${sub(gz, r)}`;
+    return `${col(c)}${r + 1}-${sub(gx, c)}${sub(gz, r)}`;
   }
   // take the tiles the game has finished
   function collect() {
@@ -957,7 +959,8 @@
     for (const [, k] of need) list.push(k);
     ask(list);
   }
-  // the grid: 100 km squares lettered west to east and numbered north to south, 10 km squares inside when close
+  // the grid: 50 km squares out to the Cloudwall, lettered west to east and numbered north to south, 5 km squares
+  // inside when close
   function drawGrid() {
     const g = info.gridStep, H = info.gridHalf, N = info.gridN;
     const per = (g / view.m) * dpr;
@@ -995,13 +998,13 @@
     };
     if (per >= 16 * dpr) {
       const top = Math.max(ay, 0) + 3 * dpr, left = Math.max(ax, 0) + 4 * dpr;
-      for (let c = c0; c <= c1; c++) { const [px] = toPx(-H + (c + 0.5) * g, 0); label(COLS[c], px, top, 11, "center", "top"); }
+      for (let c = c0; c <= c1; c++) { const [px] = toPx(-H + (c + 0.5) * g, 0); label(col(c), px, top, 11, "center", "top"); }
       for (let r = r0; r <= r1; r++) { const [, py] = toPx(0, -H + (r + 0.5) * g); label(String(r + 1), left, py, 11, "left", "middle"); }
     }
     if (per >= 90 * dpr) {
       for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
         const [px, py] = toPx(-H + c * g, -H + r * g);
-        label(`${COLS[c]}${r + 1}`, px + 4 * dpr, py + 4 * dpr, 12, "left", "top");
+        label(`${col(c)}${r + 1}`, px + 4 * dpr, py + 4 * dpr, 12, "left", "top");
       }
     }
     if (small && per / 10 >= 64 * dpr) {
@@ -1010,7 +1013,7 @@
       const k0 = Math.max(0, Math.floor((wz0 + H) / s)), k1 = Math.min(N * 10 - 1, Math.floor((wz1 + H) / s));
       for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
         const [px, py] = toPx(-H + i * s, -H + k * s);
-        label(`${COLS[Math.floor(i / 10)]}${Math.floor(k / 10) + 1}-${i % 10}${k % 10}`, px + 3 * dpr, py + 3 * dpr, 10, "left", "top");
+        label(`${col(Math.floor(i / 10))}${Math.floor(k / 10) + 1}-${i % 10}${k % 10}`, px + 3 * dpr, py + 3 * dpr, 10, "left", "top");
       }
     }
   }

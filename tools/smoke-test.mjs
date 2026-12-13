@@ -130,10 +130,12 @@ try {
   note(`save in browser: ${save}`);
   if (!save) note("(no save yet: software rendering is very slow, so little game time has passed)");
 
-  // The spots below were found on the full-size island; the game's world is half that size now (2026-12-08),
-  // so each is moved to the same place on it (and half the height when flying).
-  const S = 0.5;
-  const half = (v) => ({ ...v, x: v.x * S, z: v.z * S, ...(v.y === undefined ? {} : { y: v.y * S }) });
+  // The spots below were found on the full-size island; the game's world is a quarter that size now (half on
+  // 2026-12-08, a quarter on 2026-12-13), so each is moved to the same place on it (and the same share of the
+  // height when flying). A spot marked `real: true` is already in the game's own metres (for things that keep
+  // their real size, like the farm).
+  const S = 0.25;
+  const scaled = (v) => (v.real ? v : { ...v, x: v.x * S, z: v.z * S, ...(v.y === undefined ? {} : { y: v.y * S }) });
 
   // Load a few saved spots to check night lighting, lava glow and the forests.
   const scenes = [
@@ -161,7 +163,7 @@ try {
     ["25-sea-wall-from-the-sea", { fly: true, y: 6000, x: 1735574, z: 9051, yaw: -1.758, pitch: -0.1, hours: 9 }],
   ];
   for (const [name, p] of scenes) {
-    const data = JSON.stringify({ game: "WorldShard", v: 3, day: 2, visited: [], playSec: 0, savedAt: 0, ...half(p) });
+    const data = JSON.stringify({ game: "WorldShard", v: 4, day: 2, visited: [], playSec: 0, savedAt: 0, ...scaled(p) });
     // a scene change is not a crash: clear the start-up flag so the page
     // doesn't drop to lite quality
     await page.evaluate((d) => { localStorage.setItem("worldshard-save-v1", d); sessionStorage.removeItem("worldshard-booting"); }, data);
@@ -271,8 +273,10 @@ try {
     ["31-southwest-lake", { x: -1077707, z: 369851, yaw: 1.571, pitch: -0.08, hours: 16 }, ["Southwest"], ["Northeast"]],
     ["32-southeast-valley-fields", { x: 643759, z: 493973, fly: 1, y: 200, yaw: 1.941, pitch: -0.15, hours: 10 }],
     // the medieval farm in the Southeast fields (src/models/farm.rs), from the track and from above
-    ["32b-southeast-farm", { x: 819860, z: 473044, fly: 1, y: 74, yaw: -0.1, pitch: -0.1, hours: 10 }, ["Southeast"]],
-    ["32c-southeast-farm-from-above", { x: 819880, z: 473020, fly: 1, y: 150, yaw: -0.2, pitch: -0.75, hours: 11 }, ["Southeast"]],
+    // (the farm keeps its real size, so its views are in the game's own metres: 52 m south of the farmhouse, 10 m up,
+    // and 40 m south, 48 m up)
+    ["32b-southeast-farm", { real: true, x: 204968, z: 118287, fly: 1, y: 23.5, yaw: -0.1, pitch: -0.1, hours: 10 }, ["Southeast"]],
+    ["32c-southeast-farm-from-above", { real: true, x: 204978, z: 118275, fly: 1, y: 61.5, yaw: -0.2, pitch: -0.75, hours: 11 }, ["Southeast"]],
     ["33-terrace-lakes-falls", { x: -534510, z: -731526, fly: 1, y: 177, yaw: 0.896, pitch: 0.05, hours: 12 }],
     ["34-terrace-lakes-from-the-top", { x: -534261, z: -731815, yaw: -2.246, pitch: -0.3, hours: 12 }],
     ["35-ruined-outpost", { x: 1101138, z: 3721, yaw: 3.13, pitch: 0.02, hours: 17 }, ["Bridge City"]],
@@ -282,7 +286,7 @@ try {
     ["39-tableland-escarpment", { x: -572326, z: 806442, yaw: 1.571, pitch: 0.06, hours: 15 }],
   ];
   for (const [name, v0, mustHave, mustNot] of jumps) {
-    const v = half(v0);
+    const v = scaled(v0);
     try {
       const req = `${Date.now()};${v.x};${v.z};${v.yaw};${v.pitch};${v.hours};${v.fly ? 1 : 0};${v.y ?? 0}`;
       await page.evaluate((r) => localStorage.setItem("worldshard-travel", r), req);
@@ -332,9 +336,9 @@ try {
   // breaking a tree with the voxel engine: back in the South's dark forest, the game faces the nearest tree
   // and strikes its trunk until it falls (the page key "worldshard-break-test" asks for it)
   try {
-    // (1.2 km south of the South clearing on the full-size map: on the half-size island the clearing has only one
+    // (1.2 km south of the South clearing on the full-size map: on the smaller island the clearing has only one
     // tree near, and the gathering test needs another)
-    const v = half({ x: -126106, z: 898490, yaw: 0.0, pitch: 0.0, hours: 13 });
+    const v = scaled({ x: -126106, z: 898490, yaw: 0.0, pitch: 0.0, hours: 13 });
     const req = `${Date.now()};${v.x};${v.z};${v.yaw};${v.pitch};${v.hours};0;0`;
     await page.evaluate((r) => localStorage.setItem("worldshard-travel", r), req);
     await page.waitForFunction((x, z) => {
@@ -392,7 +396,7 @@ try {
   // water (the voxel engine's): on a Southwest beach ten metres from the sea, the waves come in; then the game
   // digs a trench from the player's feet to the sea (the page key "worldshard-water-test") and the sea runs in
   try {
-    const v = half({ x: -1218496, z: 1022480, yaw: 3.927, pitch: -0.2, hours: 11 });
+    const v = scaled({ x: -1218496, z: 1022480, yaw: 3.927, pitch: -0.2, hours: 11 });
     const req = `${Date.now()};${v.x};${v.z};${v.yaw};${v.pitch};${v.hours};0;0`;
     await page.evaluate((r) => localStorage.setItem("worldshard-travel", r), req);
     await page.waitForFunction((x, z) => {

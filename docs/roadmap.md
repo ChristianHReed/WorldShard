@@ -75,7 +75,16 @@ New design docs (in the WorldShard project, `world-design/`): `landform-improvem
 - **Region-wide noise (landform doc section 2A):** skipped, because the diffusion base replaces the noise it would change. The old noise stays as the fallback when the heightmap file is missing.
 - **Terrain Diffusion:** the heightmap is made once by a GitHub job (no graphics card there, so coarser and slower); the game keeps a coarse copy for the big shapes and the current fine detail on top. Every hand-made landmark stays.
 - **Delivery:** one region per pull request, each merged when its test build passes.
-- **Plateau Fall:** the scarp's lower side used to sink below the sea and flood (about 50 m deep); it now stops above the sea, so the fall is about 55 m high (it was a 120 m cliff into water). The scarp is centred on the start, so the fall first landed right on it (the first view was the falling water up close): it now stands 450 m along the scarp, to the start's right. The start itself (which was partway up the scarp) moved 500 m back onto the bench below it and 150 m toward the fall, so a new game looks across at the scarp with the fall ahead and to the right (the designer asked, 2026-12-13).
+- **Plateau Fall:** the scarp's lower side used to sink below the sea and flood (about 50 m deep); it now stops above the sea, so the fall is about 55 m high (it was a 120 m cliff into water). The scarp is centred on the start, so the fall first landed right on it (the first view was the falling water up close): it now stands 450 m along the scarp (225 m at a quarter size), to the start's right. The start itself (which was partway up the scarp) moved 500 m back onto the bench below it and 150 m toward the fall (250 m and 75 m at a quarter size), so a new game looks across at the scarp with the fall ahead and to the right (the designer asked, 2026-12-13).
+
+
+## Decisions (2026-12-13): quarter size and new islands
+Design note: `world-design/quarter-size-and-islands.md` in the WorldShard project.
+- **Quarter size:** the whole world shrinks by half again, the same way as before: the island about 780 km across, Everest 55.3 km, the canyon about 11 km deep, the Rim Sea about 2,350 km to the Cloudwall. Trees, plants, houses, the farm, the fort, the standing stones and the player keep their real size. Saves move to the same spot; their breakage is dropped.
+- **Map grid:** 50 km squares with 5 km squares inside, over the whole ocean out to the Cloudwall: 110 × 110 squares, columns A–Z then AA… to DF, rows 1–110 (the island's centre is BD56).
+- **Release:** its own pull request; the designer tries the preview before it goes live.
+- **Terrain Diffusion on the main island:** set aside (at full strength it overrode the regions; scaled by region it was barely visible). The work stays on the `terrain-diffusion` branch.
+- **New islands (first pass):** five, of 10–40 km, 50–200 km off the coast, each its own kind: Frostholm (off the North, cold), Ember Isle (off the Northeast, a young volcano), Hammerfall (off the Southeast, a crater lagoon), Sunreef (off the South, warm and low) and Mistwood (off the Northwest, rain forest). Terrain Diffusion shapes their ground; reached by fast travel and flying until there are boats.
 
 ## Phases
 | # | Phase | Playable at the end |

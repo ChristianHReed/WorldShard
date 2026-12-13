@@ -1,14 +1,15 @@
-//! The world as the game sees it: the generator's world (`worldgen`) at half size (decided 2026-12-08).
+//! The world as the game sees it: the generator's world (`worldgen`) at a quarter size (half on 2026-12-08, a
+//! quarter on 2026-12-13).
 //!
-//! Every length and height halves: the island is about 1,560 km across (a quarter of the area), Everest stands
-//! 110.6 km and St. Helens 31.9 km (12.5 times real), the canyon is about 22 km deep, and the rivers, lakes,
-//! landmarks, the Rim Sea and the Cloudwall are half as big. Things built at human scale keep their real size:
-//! trees, plants, houses, the ruined fort, the player, and the bridge's deck width (so the Bridge City is half as
-//! long, with about half the houses).
+//! Every length and height is a quarter of the generator's: the island is about 780 km across, Everest stands
+//! 55.3 km and St. Helens 15.9 km (6.25 times real), the canyon is about 11 km deep, and the rivers, lakes,
+//! landmarks, the Rim Sea and the Cloudwall are a quarter as big. Things built at human scale keep their real
+//! size: trees, plants, houses, the farm, the ruined fort, the standing stones, the player, and the bridge's deck
+//! width (so the Bridge City is a quarter as long, with about a fifth of the full-size world's houses).
 //!
-//! It is done by looking the generator's full-size world up at twice the distance and halving the heights and
-//! distances that come back. The generator itself is unchanged (its tests still check the full-size world), so
-//! the half-size world has exactly the same shapes.
+//! It is done by looking the generator's full-size world up at four times the distance and scaling the heights
+//! and distances that come back by `S`. The generator itself is unchanged (its tests still check the full-size
+//! world), so the smaller world has exactly the same shapes.
 
 use crate::city::Lot;
 use crate::worldgen::borders::BridgeSite;
@@ -17,7 +18,7 @@ use crate::worldgen::terrain as full;
 pub use crate::worldgen::terrain::{Sample, ShadowPeak};
 
 /// The world's scale against the generator's full-size world.
-pub const S: f64 = 0.5;
+pub const S: f64 = 0.25;
 /// One design-map pixel, in metres.
 pub const METRES_PER_PX: f64 = full::METRES_PER_PX * S;
 /// The Cloudwall's distance from the centre, the invisible barrier before it, and how far land can reach.
@@ -252,20 +253,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn half_size_world() {
+    fn quarter_size_world() {
+        assert_eq!(S, 0.25);
         let t = Terrain::new();
-        // the summits are half as tall, and still exactly where they should be
+        // the summits are a quarter as tall, and still exactly where they should be
         let ev = t.height(t.everest.0, t.everest.1);
         assert!((ev - EVEREST_M).abs() < 10.0, "Everest {ev}");
-        assert!((EVEREST_M - 110_612.5).abs() < 1.0);
-        // the same spot as in the full-size world, at half the distance and half the height
-        let (x, z) = (-450_000.0, 260_000.0);
-        assert_eq!(t.height(x, z), t.full().height(x * 2.0, z * 2.0) * 0.5);
-        let (s, f) = (t.sample(x, z), t.full().sample(x * 2.0, z * 2.0));
-        assert_eq!((s.region, s.h, s.shore), (f.region, f.h * 0.5, f.shore * 0.5));
-        // the deck keeps its width; the bridge is half as long, and so is its city
+        assert!((EVEREST_M - 55_306.25).abs() < 1.0);
+        // the same spot as in the full-size world, at a quarter of the distance and of the height
+        let (x, z) = (-225_000.0, 130_000.0);
+        assert_eq!(t.height(x, z), t.full().height(x / S, z / S) * S);
+        let (s, f) = (t.sample(x, z), t.full().sample(x / S, z / S));
+        assert_eq!((s.region, s.h, s.shore), (f.region, f.h * S, f.shore * S));
+        // the deck keeps its width; the bridge is a quarter as long, and so is its city
         assert_eq!(t.bridge.half_w, t.full().bridge.half_w);
-        assert!((t.bridge.half_len - t.full().bridge.half_len * 0.5).abs() < 1e-9);
+        assert!((t.bridge.half_len - t.full().bridge.half_len * S).abs() < 1e-9);
         assert_eq!(t.rock_domes.len(), t.full().rock_domes.len());
         assert!(t.rock_domes.iter().zip(&t.full().rock_domes).all(|(half, full)| {
             half.x == full.x * S
@@ -307,10 +309,11 @@ mod tests {
         assert_eq!(arch.base, full_arch.base * S);
         assert_eq!(arch.seed, full_arch.seed);
         let (n, nf) = (t.city.len() as f64, t.full().city.len() as f64);
-        assert!(n > nf * 0.4 && n < nf * 0.6, "{n} houses (full size {nf})");
+        // (a little under a quarter: the city leaves room at each end of a shorter deck)
+        assert!(n > nf * S * 0.6 && n < nf * S * 1.2, "{n} houses (full size {nf})");
         assert!(t.city.iter().all(|l| t.bridge.deck_at(l.x, l.z).is_some()));
-        // the island is about 1,560 km across
-        assert!((LAND_R - full::LAND_R / 2.0).abs() < 1.0);
+        // the island is about 780 km across
+        assert!((LAND_R - full::LAND_R * S).abs() < 1.0);
         assert!(t.place_name(0.0, CLOUD_R * 0.6).0 == "Rim Sea");
     }
 }
@@ -342,7 +345,7 @@ mod southwest_tests {
         assert_eq!(up.water, Some(f.top), "the spring pool");
         let low = t.sample(pf.lower.0, pf.lower.1);
         assert_eq!(low.water, Some(f.bottom), "the plunge pool");
-        assert!(f.top - f.bottom > 50.0, "a tall fall: {:.1} m", f.top - f.bottom);
+        assert!(f.top - f.bottom > 100.0 * S, "a tall fall: {:.1} m", f.top - f.bottom);
         // the ground just behind the lip is at the top, and just in front of it far below (the water falls clear)
         let (bx, bz) = at(-3.0);
         assert!((t.height(bx, bz) - f.top).abs() < 3.0, "lip at {:.1}, top {:.1}", t.height(bx, bz), f.top);

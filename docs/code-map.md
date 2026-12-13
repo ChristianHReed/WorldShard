@@ -22,7 +22,7 @@ The code lives in the GitHub repo **ChristianHReed/WorldShard** (https://github.
 | `src/voxel/` | The designer's voxel engine (voxel-engine 0.1.0, MIT), ported from TypeScript: `core.rs` (box voxels), `shell.rs` (smooth until broken: shells, blows, collapse, flying chunks). Checked number for number against the JS build by `tools/voxel-golden.mjs` (`src/voxel/testdata/golden.txt`). |
 | `src/breakage.rs` | The game side of breaking: props turned into shells (with their textures' colours on the cut faces), the ground near the player cut into patches from the terrain's own triangles, aiming rays, and the flying pieces' meshes. |
 | `src/places.rs` | Places to fast-travel to (the start, each region, both summits, the Bridge City and the landmarks). |
-| `src/maptiles.rs` | The map screen's picture: the world from straight above in 256-pixel tiles at any zoom (a quadtree from the whole world past the Cloudwall, level 0, down to about 6 m a pixel, level 13), with hill shading, forests, water by depth, lava, snow, the Cloudwall, the bridge with the city's roofs, the ruined fort and the farm. Also the grid (`grid_ref`: "C4-37"). |
+| `src/maptiles.rs` | The map screen's picture: the world from straight above in 256-pixel tiles at any zoom (a quadtree from the whole world past the Cloudwall, level 0, down to about 3 m a pixel, level 13), with hill shading, forests, water by depth, lava, snow, the Cloudwall, the bridge with the city's roofs, the ruined fort and the farm. Also the grid (`grid_ref`: "BD56-37"; `grid_col` names the columns). |
 | `src/sky.rs` | Day and night: sun and moon direction, light, sky and haze colours. |
 | `src/save.rs` | Save format, read and write, with the list of edits (what was broken and dug). Older saves are moved to the same spot on the current island. |
 | `game/src/main.rs` | The game in **Bevy 0.20**. It streams the world around the player and draws everything relative to the camera. It has walking (on the bridge deck too), running, swimming, jumping, a fly-through mode, mouse and touch controls, day/night, sun shadows, region banners, a compass, altitude, autosave, settings sliders, fast travel and the problem log. Each region's models load as the player nears it and are let go after they leave. |
@@ -49,24 +49,24 @@ Four pull requests, merged together:
 
 ## World numbers
 
-The whole world was scaled down by half on 2026-12-08 (#21). Trees, plants, houses, the ruined fort, the player and the bridge deck's width keep their real size.
+The whole world was scaled down by half on 2026-12-08 (#21) and by half again on 2026-12-13, to a quarter of its first size (`S` = 0.25 in `src/world.rs`). Trees, plants, houses, the farm, the ruined fort, the standing stones, the player and the bridge deck's width keep their real size.
 
-- **Island:** a quarter of Australia's land area, about 1.9 million km². One design-map pixel is 2,254 m, so the island is about 1,560 km across.
-- **Rim Sea:** three island widths of water from the shore. The Cloudwall is 5,470 km from the centre, with an invisible barrier 20 km before it.
-- **Peaks:** 12.5 times their real heights. Mount Everest is 110,612 m and Mount St. Helens 31,862 m (both checked by tests).
-- **The giants' range:** six peaks of 77–100 km around Everest and four of 20–27 km around St. Helens, joined by ridges.
-- **Land drawn:** 1,800 km by default (across the whole island); the slider goes from 150 to 5,500 km.
-- **Borders:** rivers between Southeast/South, South/Southwest and Southwest/Northwest (water 40–400 m wide); ranges between North/Northeast and Northwest/North.
-- **The Great Canyon:** about 22 km deep and up to 30 km across, between the Northeast and Southeast. It ends at least 4 km short of the shore, behind a natural wall.
-- **The bridge:** deck 140 m wide and 9 km long at the canyon's midway point, level with the higher rim (about 360 m above sea level); the arch springs from the walls 4 km below. About 3,900 buildings.
+- **Island:** about 475,000 km². One design-map pixel is 1,127 m, so the island is about 780 km across.
+- **Rim Sea:** three island widths of water from the shore. The Cloudwall is 2,735 km from the centre, with an invisible barrier 10 km before it.
+- **Peaks:** 6.25 times their real heights. Mount Everest is 55,306 m and Mount St. Helens 15,931 m (both checked by tests).
+- **The giants' range:** six peaks of 38–50 km around Everest and four of 10–13.5 km around St. Helens, joined by ridges.
+- **Land drawn:** 900 km by default (across the whole island; 650 km on the lite setting); the slider goes from 150 to 5,500 km.
+- **Borders:** rivers between Southeast/South, South/Southwest and Southwest/Northwest (water 20–200 m wide); ranges between North/Northeast and Northwest/North.
+- **The Great Canyon:** about 11 km deep and up to 15 km across, between the Northeast and Southeast. It ends at least 2 km short of the shore, behind a natural wall.
+- **The bridge:** deck 140 m wide and 4.5 km long at the canyon's midway point, level with the higher rim (about 180 m above sea level); the arch springs from the walls 2 km below. About 1,600 buildings.
 - **Snowy core:** Everest's mountain mass is drawn in to 0.87 of its first size (about a fifth less area).
-- **Regions' ground:** Northwest wetland about 12 m, Southwest plains about 55 m, Southeast hills 100–200 m, South hills 250–950 m, Northeast plateau 350 m–1 km, North mountains 0.5–2.5 km. The sea floor drops to 2,000 m.
-- **Landmarks:** waterfalls about 25 m, the tallest Needle 190 m; the ruined fort keeps its real size on 120 m of levelled ground.
+- **Regions' ground:** Northwest wetland about 6 m, Southwest plains about 28 m, Southeast hills 50–100 m, South hills 125–475 m, Northeast plateau 175–500 m, North mountains 0.25–1.25 km. The sea floor drops to 1,000 m.
+- **Landmarks:** waterfalls about 12 m (Plateau Fall 27 m), the tallest Needle 95 m; the ruined fort keeps its real size on 120 m of levelled ground.
 - **Axes:** +x is east, +z is south (north is −z), and y is up.
 - **Clock:** a game day is one real hour: 40 minutes of daylight and 20 of night.
 - **Player speeds:** walk 5.5 m/s, run 13, swim 3.5 (7 when swimming fast). Start point: Southwest grasslands, on the bench below the scarp, facing the peaks, with Plateau Fall ahead to the right (`spawn_point`).
 - **Fly-through mode (testing):** F or the Fly button. Speeds are 30 m/s, 300 m/s, 3 km/s and 30 km/s, up to 1,500 km high.
-- **Map grid (first pass):** 100 km squares A–V west to east and 1–22 north to south, 1,100 km either side of the centre, each split into 10 km squares: "C4-37". The compass shows yours.
+- **Map grid (first pass):** 50 km squares out to the Cloudwall, 110 × 110: columns A–Z, AA–AZ, BA… to DF west to east, rows 1–110 north to south, 2,750 km either side of the centre, each split into 5 km squares: "BD56-37" (the island's centre is BD56's north-west corner). The compass shows yours.
 - **Breaking:** a blow knocks out a ball of 0.35 m radius from a thing, or 0.45 m from the ground; dug ground goes 3 m deep.
 
 ## Saving

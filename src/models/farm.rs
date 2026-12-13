@@ -7,8 +7,10 @@
 use super::pal::*;
 use super::{noise, Rand, Rgb};
 
-/// Where the farm is (world metres): flat open ground 200 m north of the Southeast marker.
-pub const AT: (f64, f64) = (409_924.0, 236_470.0);
+/// Where the farm is (world metres): flat open ground north of the Southeast marker, given on the full-size map so
+/// it stays in the same place at any world size (the farm itself keeps its real size).
+pub const AT_FULL: (f64, f64) = (819_848.0, 472_940.0);
+pub const AT: (f64, f64) = (AT_FULL.0 * crate::world::S, AT_FULL.1 * crate::world::S);
 /// Ground within this distance is levelled to the farm's height; it eases back to the land by `FADE`.
 pub const FLAT: f64 = 62.0;
 pub const FADE: f64 = 100.0;

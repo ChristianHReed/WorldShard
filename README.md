@@ -15,16 +15,17 @@ from `main`). Each open pull request has a test build at
 
 ## Scale
 
-The world was scaled down by half on 2026-12-08 (#21): every distance and height
-halved, while trees, plants, houses, the player and the bridge deck's width keep
-their real size.
+The world was scaled down by half on 2026-12-08 (#21) and by half again on
+2026-12-13, to a quarter of its first size: every distance and height is a
+quarter, while trees, plants, houses, the farm, the player and the bridge deck's
+width keep their real size.
 
-- **Island:** a quarter of Australia's land area (about 1.9 million km²), so about 1,560 km across.
+- **Island:** about 475,000 km², so about 780 km across.
 - **Rim Sea:** three island widths of water from the shore to the Cloudwall.
-- **Peaks:** 12.5 times their real heights, so they tower over the island and can be seen from anywhere on it: Mount Everest 110,612 m (a steep spire on a body about 550 km across), Mount St. Helens 31,862 m (crater open to the north).
-- **The giants' range:** six peaks of 77–100 km around Everest and four of 20–27 km around St. Helens, joined by ridges, with lesser mountains below.
+- **Peaks:** 6.25 times their real heights, so they tower over the island and can be seen from anywhere on it: Mount Everest 55,306 m (a steep spire on a body about 275 km across), Mount St. Helens 15,931 m (crater open to the north).
+- **The giants' range:** six peaks of 38–50 km around Everest and four of 10–13.5 km around St. Helens, joined by ridges, with lesser mountains below.
 - **Shadows:** sun shadows near the player (trees, rocks, hills), the giants' shadows across the land, and soft shading in hollows.
-- **Sky:** drifting clouds (puffy low clouds and high streaks), the sun's glow, the moon and stars at night. The Cloudwall towers about 350 km high at the edge of the Rim Sea, so it shows above the horizon.
+- **Sky:** drifting clouds (puffy low clouds and high streaks), the sun's glow, the moon and stars at night. The Cloudwall towers about 175 km high at the edge of the Rim Sea, so it shows above the horizon.
 - **Biomes:** each region has its own ground colours, plants, rocks and air: mist in the South forest and Northwest swamp (thickest in the morning), dust over the Northeast desert, clear air in the North and Southwest.
 - **Map and fast travel:** the Map button (or M) shows the island; travel to a named place or tap any spot.
 - **Settings:** sliders for land view distance, land detail, trees and rocks, grass and plants, and shadows.
@@ -52,7 +53,7 @@ Full world design: [docs/map-and-world.md](docs/map-and-world.md). Game concept:
 | Path | What it is |
 |---|---|
 | `src/worldgen/` | **Rust** world generator, no dependencies. `island.rs` is the design-map recipe (shape, regions, colours); `terrain.rs` samples the generator's full-size world anywhere in metres, with ground-level detail. |
-| `src/world.rs` | The world the game uses: the generator's world at half size (looked up at twice the distance, heights halved), with scaled copies of the bridge, city and landmarks. |
+| `src/world.rs` | The world the game uses: the generator's world at a quarter size (`S`: looked up at four times the distance, heights a quarter), with scaled copies of the bridge, city and landmarks. |
 | `src/lod.rs` | Level of detail: a quadtree of terrain chunks, 256 m near the camera and coarser further out. |
 | `src/meshgen.rs` | Mesh data any renderer can upload: terrain chunks (with skirts, water and lava), trees / bushes / rocks / mine entrances in 64 m cells, small plants and grass in 32 m cells, the Cloudwall and the sky dome. |
 | `src/worldgen/features.rs`, `borders.rs`, `src/city.rs`, `src/bridge.rs`, `src/landmarks.rs` | Placed landforms and landmarks, the region borders (the Great Canyon and the rivers), and the Bridge City. |
@@ -97,13 +98,14 @@ the device's save / share menu, and loads it back through the file picker.
 Format (v3):
 
 ```json
-{"game":"WorldShard","v":3,"fly":false,"y":0,"x":-452869,"z":261464,"yaw":1.05,"pitch":-0.05,"hours":9,"day":1,"visited":["Southwest"],"playSec":0,"savedAt":0,"inv":[0,0,0],"edits":[]}
+{"game":"WorldShard","v":4,"fly":false,"y":0,"x":-226434.5,"z":130732,"yaw":1.05,"pitch":-0.05,"hours":9,"day":1,"visited":["Southwest"],"playSec":0,"savedAt":0,"inv":[0,0,0],"edits":[]}
 ```
 
 `edits` lists every blow that broke or dug something, so the world can be put
 back as it was; `inv` is what was gathered (wood, stone and soil, in litres).
-Older saves (v1 from the small first world, v2 from the full-size island) open
-at the same spot on the half-size island, without their breakage.
+Older saves (v1 from the small first world, v2 from the full-size island, v3
+from the half-size one) open at the same spot on the quarter-size island,
+without their breakage.
 
 The game saves itself in the browser as you play (a few seconds after you
 move, and when you reach a new region). **Save file** on the game page hands
