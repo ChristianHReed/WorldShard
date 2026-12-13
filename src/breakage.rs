@@ -96,6 +96,8 @@ pub struct PartMesh<'a> {
     /// the material's colour (0..1, sRGB), multiplied with the texture
     pub tint: [f32; 3],
     pub tex: Option<&'a TexSample>,
+    /// sRGB colour per vertex (models made with `crate::models`), used in place of a texture
+    pub colors: Option<&'a [[f32; 3]]>,
 }
 
 /// A model's triangles in the shell's input format: x, y, z, r, g, b, u, v, part, nx, ny, nz a vertex.
@@ -112,7 +114,10 @@ pub fn prop_triangles(parts: &[PartMesh]) -> Vec<f64> {
                 (uv(ix[0])[0] + uv(ix[1])[0] + uv(ix[2])[0]) / 3.0,
                 (uv(ix[0])[1] + uv(ix[1])[1] + uv(ix[2])[1]) / 3.0,
             ];
-            let tex = p.tex.map_or([1.0; 3], |t| t.colour(mid));
+            let tex = match p.colors {
+                Some(c) if ix.iter().all(|&i| i < c.len()) => [0, 1, 2].map(|k| (c[ix[0]][k] + c[ix[1]][k] + c[ix[2]][k]) / 3.0),
+                _ => p.tex.map_or([1.0; 3], |t| t.colour(mid)),
+            };
             // (rounded to 1/32: textures give hundreds of colours, and the engine keeps 255)
             let col = [0, 1, 2].map(|c| ((tex[c] * p.tint[c]).clamp(0.0, 1.0) as f64 * 32.0).round() / 32.0);
             // a flat normal, for parts without their own
@@ -186,7 +191,7 @@ pub fn broken_meshes(pieces: &[f32], caps: &[f32], nparts: usize) -> (Vec<MeshDa
             let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
             m.normals.push(if l > 1e-6 { [n[0] / l, n[1] / l, n[2] / l] } else { flat });
             m.uvs.push([v[7], v[8]]);
-            m.colors.push([1.0, 1.0, 1.0, 1.0]);
+            m.colors.push([srgb_to_linear(v[3]), srgb_to_linear(v[4]), srgb_to_linear(v[5]), 1.0]);
         }
     }
     let mut cap = MeshData::default();
@@ -604,8 +609,8 @@ mod tests {
         let trunk = box_part(-0.2, 0.0, -0.2, 0.2, 2.0, 0.2);
         let crown = box_part(-1.0, 2.0, -1.0, 1.0, 3.5, 1.0);
         let parts = [
-            PartMesh { positions: &trunk.0, normals: Some(&trunk.1), uvs: Some(&trunk.2), indices: &trunk.3, tint: [0.5, 0.5, 0.5], tex: Some(&t) },
-            PartMesh { positions: &crown.0, normals: Some(&crown.1), uvs: Some(&crown.2), indices: &crown.3, tint: [1.0, 1.0, 1.0], tex: None },
+            PartMesh { positions: &trunk.0, normals: Some(&trunk.1), uvs: Some(&trunk.2), indices: &trunk.3, tint: [0.5, 0.5, 0.5], tex: Some(&t), colors: None },
+            PartMesh { positions: &crown.0, normals: Some(&crown.1), uvs: Some(&crown.2), indices: &crown.3, tint: [1.0, 1.0, 1.0], tex: None, colors: None },
         ];
         let tris = prop_triangles(&parts);
         assert_eq!(tris.len(), 2 * 12 * 3 * 12, "two boxes, 12 triangles each, 12 floats a vertex");
@@ -754,7 +759,7 @@ mod tests {
             }
             let _ = c;
         }
-        let parts = [PartMesh { positions: &pos, normals: Some(&nn), uvs: Some(&uu), indices: &ii, tint: [1.0; 3], tex: Some(&t) }];
+        let parts = [PartMesh { positions: &pos, normals: Some(&nn), uvs: Some(&uu), indices: &ii, tint: [1.0; 3], tex: Some(&t), colors: None }];
         let sh = Arc::new(prop_shell(&parts, 0.1));
         prepare(&sh);
         let mut b = Breakable::new(sh);

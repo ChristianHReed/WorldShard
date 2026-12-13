@@ -11,6 +11,7 @@ pub mod bridge;
 pub mod city;
 pub mod landmarks;
 pub mod meshgen;
+pub mod models;
 pub mod places;
 pub mod save;
 pub mod tiles;

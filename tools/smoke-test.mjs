@@ -272,6 +272,11 @@ try {
     ["30e-windcut-arch", { x: 1096739, z: -761521, fly: 1, y: 2138, yaw: 0.663, pitch: 0.05, hours: 15 }],
     ["31-southwest-lake", { x: -1077707, z: 369851, yaw: 1.571, pitch: -0.08, hours: 16 }, ["Southwest"], ["Northeast"]],
     ["32-southeast-valley-fields", { x: 643759, z: 493973, fly: 1, y: 200, yaw: 1.941, pitch: -0.15, hours: 10 }],
+    // the medieval farm in the Southeast fields (src/models/farm.rs), from the track and from above
+    // (the farm keeps its real size, so its views are in the game's own metres: 52 m south of the farmhouse, 10 m up,
+    // and 40 m south, 48 m up)
+    ["32b-southeast-farm", { real: true, x: 204968, z: 118287, fly: 1, y: 23.5, yaw: -0.1, pitch: -0.1, hours: 10 }, ["Southeast"]],
+    ["32c-southeast-farm-from-above", { real: true, x: 204978, z: 118275, fly: 1, y: 61.5, yaw: -0.2, pitch: -0.75, hours: 11 }, ["Southeast"]],
     ["33-terrace-lakes-falls", { x: -534510, z: -731526, fly: 1, y: 177, yaw: 0.896, pitch: 0.05, hours: 12 }],
     ["34-terrace-lakes-from-the-top", { x: -534261, z: -731815, yaw: -2.246, pitch: -0.3, hours: 12 }],
     ["35-ruined-outpost", { x: 1101138, z: 3721, yaw: 3.13, pitch: 0.02, hours: 17 }, ["Bridge City"]],
@@ -296,9 +301,31 @@ try {
         return Math.abs(p[0] - x) < 60 && Math.abs(p[1] - z) < 60;
       }, { timeout: 180000, polling: 500 }, v.x, v.z);
       await new Promise((r) => setTimeout(r, 14000));
+      let plants = "";
+      if (name.includes("farm")) {
+        // the farm is a lot of new models at once: wait till every near cell is in and a few frames have been drawn
+        // since (wsPlants: "near cells in/wanted, frames")
+        const t0 = Date.now();
+        const f0 = await page.evaluate(() => Number((window.wsPlants || "0/0 0").split(" ")[1]));
+        await page.waitForFunction((f0) => {
+          const [cells, f] = (window.wsPlants || "0/1 0").split(" ");
+          const [a, b] = cells.split("/").map(Number);
+          return a === b && Number(f) >= f0 + 3;
+        }, { timeout: 300000, polling: 1000 }, f0).catch(() => note(`${name}: plants still coming after ${Math.round((Date.now() - t0) / 1000)} s`));
+        plants = `, plants ${await page.evaluate(() => window.wsPlants || "")} after ${Math.round((Date.now() - t0) / 1000)} s more`;
+        // and every terrain chunk built, with none of the old ones left (wsChunks: "have/want built, n in view,
+        // kept"). After a long jump the coarse land from the last place stays up until all the land replacing it
+        // is built; it covers the farm's levelled ground (the first farm pictures showed only that).
+        const t1 = Date.now();
+        await page.waitForFunction(() => {
+          const m = /^(\d+)\/(\d+) built, \d+ in view, (\d+) kept/.exec(window.wsChunks || "");
+          return m && m[1] === m[2] && m[3] === m[2];
+        }, { timeout: 900000, polling: 2000 }).catch(() => note(`${name}: terrain still coming after ${Math.round((Date.now() - t1) / 1000)} s`));
+        plants += `, terrain ${await page.evaluate(() => window.wsChunks || "")} after ${Math.round((Date.now() - t1) / 1000)} s more`;
+      }
       await page.screenshot({ path: `${out}/${name}.png` });
       const loaded = await page.evaluate(() => window.wsLoaded || "");
-      note(`screenshot ${name}.png (models loaded: ${loaded})`);
+      note(`screenshot ${name}.png (models loaded: ${loaded}${plants})`);
       const have = loaded.split(",");
       for (const want of mustHave || []) {
         if (!have.includes(want)) { ok = false; note(`PROBLEM: ${want} models not loaded at ${name}`); }

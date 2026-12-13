@@ -19,11 +19,10 @@ use std::sync::Arc;
 
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::NotShadowCaster;
-use bevy::mesh::{Indices, VertexAttributeValues};
 use bevy::prelude::*;
 
 use worldshard::breakage::{
-    broken_meshes, debris_mesh, ground_patch, march, patch_corner, patch_ground, patch_meshes, patch_of, prop_shell, ray_hit, smin_for, HeightGrid,
+    broken_meshes, debris_mesh, ground_patch, march, patch_corner, patch_ground, patch_meshes, patch_of, prop_shell, ray_hit, HeightGrid,
     PartMesh, TexSample, STRIDE,
 };
 use worldshard::breakage::{blow_scale, piece_litres, Stuff, Tool};
@@ -140,6 +139,8 @@ pub struct Breakage {
     pub tool: Tool,
     /// the flying pieces' own time (seconds): they keep their pace when frames are slow, and the tests go by it
     pub sim: f64,
+    /// the 10 cm grid (see `Quality::fine`): things break into finer pieces
+    pub fine: bool,
 }
 
 impl Breakage {
@@ -301,70 +302,21 @@ pub fn break_input(
     }
 }
 
-/// A part's arrays, if its mesh is still on the CPU side.
-fn part_arrays(mesh: &Mesh) -> Option<(Vec<[f32; 3]>, Option<Vec<[f32; 3]>>, Option<Vec<[f32; 2]>>, Vec<u32>)> {
-    let pos = match mesh.try_attribute(Mesh::ATTRIBUTE_POSITION).ok()? {
-        VertexAttributeValues::Float32x3(v) => v.clone(),
-        _ => return None,
-    };
-    let nrm = match mesh.try_attribute(Mesh::ATTRIBUTE_NORMAL) {
-        Ok(VertexAttributeValues::Float32x3(v)) => Some(v.clone()),
-        _ => None,
-    };
-    let uv = match mesh.try_attribute(Mesh::ATTRIBUTE_UV_0) {
-        Ok(VertexAttributeValues::Float32x2(v)) => Some(v.clone()),
-        _ => None,
-    };
-    let idx: Vec<u32> = match mesh.try_indices() {
-        Ok(Indices::U16(v)) => v.iter().map(|&i| i as u32).collect(),
-        Ok(Indices::U32(v)) => v.clone(),
-        Err(_) => (0..pos.len() as u32).collect(),
-    };
-    Some((pos, nrm, uv, idx))
-}
-
 /// A model's shell, made the first time it is hit (and kept while the game runs).
-fn shell_for(
-    bk: &mut Breakage,
-    m: u16,
-    ma: &ModelAssets,
-    meshes: &Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    cache: &mut HashMap<(&'static str, Tint), Handle<StandardMaterial>>,
-    samples: &TexSamples,
-) -> Option<Arc<Shell>> {
+fn shell_for(bk: &mut Breakage, m: u16, ma: &ModelAssets) -> Option<Arc<Shell>> {
+    let fine = bk.fine;
     if let Some(s) = bk.shells.get(&m) {
         return Some(s.clone());
     }
     let info = &MODELS[m as usize];
-    let handles = ma.parts[m as usize].as_ref()?;
-    let mut arrays = Vec::new();
-    for (k, &part) in info.parts.iter().enumerate() {
-        let mesh = meshes.get(&handles[k])?;
-        let (pos, nrm, uv, idx) = part_arrays(mesh)?;
-        let mh = plant_material(cache, materials, ma, part, Tint::Normal);
-        let (tint, tex) = match materials.get(&mh) {
-            Some(mm) => {
-                let c = mm.base_color.to_srgba();
-                ([c.red, c.green, c.blue], mm.base_color_texture.as_ref().map(|h| h.id()))
-            }
-            None => ([1.0; 3], None),
-        };
-        arrays.push((pos, nrm, uv, idx, tint, tex));
-    }
-    let parts: Vec<PartMesh> = arrays
+    let data = ma.data[m as usize].as_ref()?;
+    let parts: Vec<PartMesh> = data
+        .parts
         .iter()
-        .map(|(pos, nrm, uv, idx, tint, tex)| PartMesh {
-            positions: pos,
-            normals: nrm.as_deref(),
-            uvs: uv.as_deref(),
-            indices: idx,
-            tint: *tint,
-            tex: tex.and_then(|id| samples.0.get(&id)),
-        })
+        .map(|p| PartMesh { positions: p.positions.as_slice(), normals: Some(p.normals.as_slice()), uvs: None, indices: p.indices.as_slice(), tint: [1.0; 3], tex: None, colors: Some(p.srgb.as_slice()) })
         .collect();
     let start = now_ms();
-    let shell = prop_shell(&parts, smin_for(info.height));
+    let shell = prop_shell(&parts, meshgen::cell_for(m, fine));
     prepare(&shell);
     info!(
         "WorldShard shell for {}: {} pieces at {:.0} cm, made in {:.0} ms",
@@ -443,7 +395,7 @@ fn topple_over_holes(
         if bk.broken.get(&key).is_some_and(|b| b.b.pieces.is_empty()) {
             continue; // (already down)
         }
-        let Some(shell) = shell_for(bk, p.model, ma, meshes, materials, &mut pt.materials, samples) else { continue };
+        let Some(shell) = shell_for(bk, p.model, ma) else { continue };
         let at = Place { x: foot[0], y: foot[1], z: foot[2], yaw: p.rot as f64, scale: p.scale as f64 };
         let surf = {
             let br = bk.broken.entry(key).or_insert_with(|| Broken { b: Breakable::new(shell.clone()), model: p.model, tint: p.tint, at, entity: None, dirty: false });
@@ -583,7 +535,7 @@ fn strike(
         if best.as_ref().is_some_and(|b| b.0 < near) {
             break;
         }
-        let Some(shell) = shell_for(bk, p.model, ma, meshes, materials, &mut pt.materials, samples) else { continue };
+        let Some(shell) = shell_for(bk, p.model, ma) else { continue };
         let at = Place { x: pos[0], y: pos[1], z: pos[2], yaw: p.rot as f64, scale: p.scale as f64 };
         let fresh;
         let b = match bk.broken.get(&key) {
@@ -692,7 +644,7 @@ fn restore(
         match thing {
             Thing::Prop(key) => {
                 let Some(p) = pt.placements.get(&key.0).and_then(|l| l.get(key.1 as usize)).copied() else { continue };
-                let Some(shell) = shell_for(bk, p.model, ma, meshes, materials, &mut pt.materials, samples) else { continue };
+                let Some(shell) = shell_for(bk, p.model, ma) else { continue };
                 let (cx, cz) = ((key.0 .0 as f64 + 0.5) * PROP_CELL, (key.0 .1 as f64 + 0.5) * PROP_CELL);
                 let at = Place { x: cx + p.pos[0] as f64, y: p.pos[1] as f64, z: cz + p.pos[2] as f64, yaw: p.rot as f64, scale: p.scale as f64 };
                 let mut b = Breakable::new(shell);
@@ -1099,7 +1051,7 @@ pub fn update_broken(
             if m.positions.is_empty() {
                 continue;
             }
-            let mat = plant_material(&mut pt.materials, &mut materials, &ma, info.parts[k], br.tint);
+            let mat = plant_material(&mut pt.materials, &mut materials, info.parts[k], br.tint);
             let (mesh, aabb) = to_mesh(m);
             commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(mat), aabb, ChildOf(parent)));
         }
