@@ -2,6 +2,10 @@
 //! delta the generator adds to its noise ground (`data/base-delta.bin`, read by `src/worldgen/basemap.rs`): for
 //! each cell, the learned ground minus the noise ground averaged over the cell, in full-size metres. On the sea it
 //! is 0, so the coast stays the island's own.
+//!
+//! Each region keeps its own character: the difference is scaled and capped by region (`GAIN`, `CAP`), so the
+//! learned ground reshapes the North's mountains freely but only rolls the grasslands and fields a little, and
+//! leaves the Northwest's wetland flat (first pass).
 use worldshard::worldgen::basemap::BaseDelta;
 use worldshard::world::{Terrain, S};
 
@@ -12,6 +16,18 @@ fn num(json: &str, key: &str) -> f64 {
     let rest = json[at..].trim_start().trim_start_matches(':').trim_start();
     let end = rest.find([',', '}', '\n']).unwrap_or(rest.len());
     rest[..end].trim().parse().unwrap_or_else(|_| panic!("{key} is not a number"))
+}
+
+/// How much of the learned difference each region takes (North, Northeast, Southeast, South, Southwest,
+/// Northwest), and the most it can move the ground there (full-size metres; approached smoothly). First pass,
+/// from each region's own relief: rugged mountains, mesas and dunes, soft hills and fields, steep wooded hills,
+/// plains with domes, low wetland.
+const GAIN: [f64; 6] = [0.6, 0.25, 0.1, 0.3, 0.1, 0.0];
+const CAP: [f64; 6] = [2500.0, 500.0, 150.0, 600.0, 150.0, 1.0];
+
+/// The difference as a region takes it: scaled, then capped smoothly.
+fn shaped(d: f64, w: &[f64; 6]) -> f64 {
+    (0..6).map(|k| w[k] * CAP[k] * (GAIN[k] * d / CAP[k]).tanh()).sum()
 }
 
 fn main() -> std::io::Result<()> {
@@ -55,7 +71,8 @@ fn main() -> std::io::Result<()> {
                 }
             }
             let noise = noise / (N * N) as f64;
-            let d = if on_land == N * N { (learned - noise).clamp(-12_000.0, 12_000.0) } else { 0.0 };
+            let w = full.region_mix_soft(x0 + cell * 0.5, z0 + cell * 0.5);
+            let d = if on_land == N * N { shaped((learned - noise).clamp(-12_000.0, 12_000.0), &w) } else { 0.0 };
             if on_land == N * N {
                 land += 1;
                 lo = lo.min(d);

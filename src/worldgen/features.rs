@@ -173,12 +173,15 @@ impl PlateauEdge {
         let bench = 1.0 - sm(self.reach, self.reach + self.cliff_width * 8.0, across);
         let lowered = h - self.drop.max(0.0) * face * bench * end_fade;
         // the bench never sinks below the sea: it keeps a little of the land's
-        // own rise and fall above a floor of FLOOR metres
+        // own rise and fall above a floor of FLOOR metres (and ground already
+        // below the floor isn't lowered at all)
         const FLOOR: f64 = 24.0;
-        if lowered < FLOOR && h > FLOOR {
+        if lowered >= FLOOR {
+            lowered
+        } else if h > FLOOR {
             lowered.max(FLOOR + (h - FLOOR) * 0.12)
         } else {
-            lowered
+            h
         }
     }
 }
