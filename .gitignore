@@ -3,3 +3,4 @@ target/
 *.ppm
 *.pgm
 worldshard-save-v1.json
+tools/diffusion/out/

@@ -1,0 +1,49 @@
+# Makes the base ground with Terrain Diffusion (tools/diffusion/generate.py) on a CPU runner and commits the
+# result back to the branch. Runs when the `diffusion-gen` branch is pushed (or by hand). tools/diffusion/mode
+# says "test" (time one band) or "full". A run that hits the time limit saves its progress; push again to carry on.
+name: Terrain Diffusion base
+on:
+  push:
+    branches: [diffusion-gen]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: The island's conditioning map
+        run: cargo run --release --bin diffusion_cond -- tools/diffusion/out
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Terrain Diffusion (pinned) on the CPU build of PyTorch
+        run: |
+          git clone https://github.com/xandergos/terrain-diffusion /tmp/td
+          git -C /tmp/td checkout e8dcb4b1a834ab2f6b1a6f5256ed7c9f2f3e8230
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          grep -viE '^(torch|torchvision|torchmetrics|torch-fidelity|wandb|optuna|earthengine-api|cartopy|lpips)' /tmp/td/requirements.txt > /tmp/req.txt
+          pip install -r /tmp/req.txt
+      - name: Generate
+        env:
+          PYTHONPATH: /tmp/td
+        run: |
+          mode=$(cat tools/diffusion/mode 2>/dev/null || echo test)
+          extra=""
+          if [ "$mode" = "test" ]; then extra="--test"; fi
+          python tools/diffusion/generate.py tools/diffusion/out --hours 5.0 $extra 2>&1 | tee tools/diffusion/out/log.txt
+      - name: Save the result to the branch
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f tools/diffusion/out/
+          git commit -m "Terrain Diffusion: generated base ($(cat tools/diffusion/mode 2>/dev/null || echo test) run ${{ github.run_id }})" || exit 0
+          git push origin HEAD:${{ github.ref_name }}

@@ -1070,16 +1070,11 @@ impl Terrain {
         sm(0.35, 0.7, headland(p.deg)) * (1.0 - cliff_w(p.deg)) * (1.0 - nw) * sm(150.0, 220.0, p.r)
     }
 
-    /// Ground height on land, metres (before lakes).
-    fn land_height(&self, p: &MapPt, wx: f64, wz: f64) -> f64 {
+    /// The ground the regions are made of before any landmark: each region's
+    /// landform rising from low coasts, and the mountain ranges along the North's
+    /// borders. (The Terrain Diffusion base is made to follow this.)
+    fn noise_ground(&self, p: &MapPt, wx: f64, wz: f64, shore: f64, inland: f64, wr: &[f64; 6]) -> f64 {
         let n = &self.island.noise;
-        let shore = Self::shore_dist(p);
-        let (d1, d2) = ((wx - self.everest.0).hypot(wz - self.everest.1), (wx - self.helens.0).hypot(wz - self.helens.1));
-        // each region's landform, rising from low coasts
-        let inland = sm(0.0, 45_000.0, shore);
-        let mut wr = [0.0; 6];
-        self.island.region_weights(p.deg, p.x, p.y, &mut wr);
-        sharpen(&mut wr, 4);
         let mut h = 1.2;
         for (k, &w) in wr.iter().enumerate() {
             if w > 0.0 {
@@ -1099,6 +1094,49 @@ impl Terrain {
                 }
             }
         }
+        h
+    }
+
+    /// A range of lesser mountains around the giants (`d1`, `d2`: distances to
+    /// Everest and St. Helens).
+    fn lesser_range(&self, wx: f64, wz: f64, d1: f64, d2: f64, inland: f64) -> f64 {
+        let n = &self.island.noise;
+        let mask = ((-(d1 / RANGE_R).powf(1.6)).exp() + 0.35 * (-(d2 / 110_000.0).powf(1.6)).exp()).min(1.0);
+        if mask > 0.002 {
+            let r = n.ridged(wx / 45_000.0 - 21.0, wz / 45_000.0 + 8.0, 5);
+            let range = 2200.0 + 8000.0 * r.powf(1.6) + 1500.0 * (n.ridged(wx / 12_000.0 + 5.0, wz / 12_000.0, 4) - 0.45);
+            mask * range * sm(6_000.0, 30_000.0, d1) * sm(12_000.0, 70_000.0, d2) * inland
+        } else {
+            0.0
+        }
+    }
+
+    /// The land without its landmarks and giants (the regions' ground and the
+    /// lesser ranges), or the sea floor: what Terrain Diffusion is asked to follow.
+    pub fn noise_base(&self, wx: f64, wz: f64) -> f64 {
+        let p = self.map_pt(wx, wz);
+        if p.l <= 0.0 {
+            return self.height_no_lakes(wx, wz);
+        }
+        let shore = Self::shore_dist(&p);
+        let inland = sm(0.0, 45_000.0, shore);
+        let mut wr = [0.0; 6];
+        self.island.region_weights(p.deg, p.x, p.y, &mut wr);
+        sharpen(&mut wr, 4);
+        let (d1, d2) = ((wx - self.everest.0).hypot(wz - self.everest.1), (wx - self.helens.0).hypot(wz - self.helens.1));
+        self.noise_ground(&p, wx, wz, shore, inland, &wr) + self.lesser_range(wx, wz, d1, d2, inland)
+    }
+
+    /// Ground height on land, metres (before lakes).
+    fn land_height(&self, p: &MapPt, wx: f64, wz: f64) -> f64 {
+        let n = &self.island.noise;
+        let shore = Self::shore_dist(p);
+        let (d1, d2) = ((wx - self.everest.0).hypot(wz - self.everest.1), (wx - self.helens.0).hypot(wz - self.helens.1));
+        let inland = sm(0.0, 45_000.0, shore);
+        let mut wr = [0.0; 6];
+        self.island.region_weights(p.deg, p.x, p.y, &mut wr);
+        sharpen(&mut wr, 4);
+        let mut h = self.noise_ground(p, wx, wz, shore, inland, &wr);
         // tablelands linking regions
         for tb in &self.tablelands {
             h = tb.lift(n, wx, wz, h);
@@ -1109,13 +1147,7 @@ impl Terrain {
         if let Some(b) = &self.seasonal_basin {
             h = b.shape(n, wx, wz, h);
         }
-        // a range of lesser mountains around the giants
-        let mask = ((-(d1 / RANGE_R).powf(1.6)).exp() + 0.35 * (-(d2 / 110_000.0).powf(1.6)).exp()).min(1.0);
-        if mask > 0.002 {
-            let r = n.ridged(wx / 45_000.0 - 21.0, wz / 45_000.0 + 8.0, 5);
-            let range = 2200.0 + 8000.0 * r.powf(1.6) + 1500.0 * (n.ridged(wx / 12_000.0 + 5.0, wz / 12_000.0, 4) - 0.45);
-            h += mask * range * sm(6_000.0, 30_000.0, d1) * sm(12_000.0, 70_000.0, d2) * inland;
-        }
+        h += self.lesser_range(wx, wz, d1, d2, inland);
         // Mount Everest (a broad massif and a steep summit spire) and the
         // peaks of the giants' range around both giants, ribbed with ridges
         let mut big = 0.0;
