@@ -11,6 +11,7 @@ use super::features::{
     needle_height, DryCreek, Fall, NaturalArch, Needle, Oasis, Outpost, PlateauEdge, PlateauFall, RockDome, SeasonalBasin, SinkholeOasis, StandingStones,
     Tableland, Terraces,
 };
+use super::basemap::BaseDelta;
 use super::island::*;
 use super::noise::{angd, lerp, sm, Rng};
 
@@ -421,6 +422,9 @@ pub struct Terrain {
     pub seasonal_basin: Option<SeasonalBasin>,
     /// A ring of standing stones below the Three Sisters.
     pub standing_stones: Option<StandingStones>,
+    /// The Terrain Diffusion base: how far its large shapes sit from the noise
+    /// ground (see `basemap.rs`); none, the noise ground as it is.
+    pub delta: Option<BaseDelta>,
     pub oases: Vec<Oasis>,
     pub sinkhole_oases: Vec<SinkholeOasis>,
     pub natural_arch: Option<NaturalArch>,
@@ -468,6 +472,7 @@ impl Terrain {
             plateau_fall: None,
             seasonal_basin: None,
             standing_stones: None,
+            delta: BaseDelta::built_in(),
             oases: Vec::new(),
             sinkhole_oases: Vec::new(),
             natural_arch: None,
@@ -1111,6 +1116,11 @@ impl Terrain {
         }
     }
 
+    /// Whether a full-size world point is on the island's land (not the sea).
+    pub fn land_at_world(&self, wx: f64, wz: f64) -> bool {
+        self.map_pt(wx, wz).l > 0.0
+    }
+
     /// The land without its landmarks and giants (the regions' ground and the
     /// lesser ranges), or the sea floor: what Terrain Diffusion is asked to follow.
     pub fn noise_base(&self, wx: f64, wz: f64) -> f64 {
@@ -1137,6 +1147,10 @@ impl Terrain {
         self.island.region_weights(p.deg, p.x, p.y, &mut wr);
         sharpen(&mut wr, 4);
         let mut h = self.noise_ground(p, wx, wz, shore, inland, &wr);
+        // the Terrain Diffusion base's large shapes, eased in from the coast
+        if let Some(d) = &self.delta {
+            h = (h + d.at(wx, wz) * sm(0.0, 30_000.0, shore)).max(2.0);
+        }
         // tablelands linking regions
         for tb in &self.tablelands {
             h = tb.lift(n, wx, wz, h);

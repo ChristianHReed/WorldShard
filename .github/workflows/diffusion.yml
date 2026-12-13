@@ -38,7 +38,9 @@ jobs:
           mode=$(cat tools/diffusion/mode 2>/dev/null || echo test)
           extra=""
           if [ "$mode" = "test" ]; then extra="--test"; fi
-          python tools/diffusion/generate.py tools/diffusion/out --hours 5.0 $extra 2>&1 | tee tools/diffusion/out/log.txt
+          set -o pipefail
+          # (it asks once whether to fetch WorldClim's climate grids, used for its stand-in climate)
+          printf 'y\n' | python tools/diffusion/generate.py tools/diffusion/out --hours 5.0 $extra 2>&1 | tee tools/diffusion/out/log.txt
       - name: Save the result to the branch
         if: always()
         run: |
