@@ -6,6 +6,9 @@ Download from https://geodata.ucdavis.edu/climate/worldclim/2_1/base/wc2.1_10m_b
 Extracting...
 Done.
 Synthetic map stats cache hit.
-model ready in 19 s; 90 m a pixel
-ember-isle: 444 x 444 pixels (40 km) in 230 s, -13..508 m
-done in 4 min
+Synthetic map stats cache hit.
+model ready in 17 s; 90 m a pixel
+ember-isle-1: 444 x 444 pixels (40 km) at 400 m in 225 s, 33..797 m
+ember-isle-2: 444 x 444 pixels (40 km) at 800 m in 223 s, 49..1342 m
+ember-isle-3: 444 x 444 pixels (40 km) at 1200 m in 208 s, 189..989 m
+done in 11 min

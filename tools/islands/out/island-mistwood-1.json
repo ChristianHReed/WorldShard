@@ -1,0 +1,17 @@
+{
+ "name": "mistwood",
+ "candidate": 1,
+ "width": 622,
+ "height": 622,
+ "metres_per_px": 90,
+ "conditioning_m": 900.0,
+ "climate": [
+  10.0,
+  400.0,
+  3000.0,
+  20.0
+ ],
+ "model": "xandergos/terrain-diffusion-90m",
+ "seed": 20261213,
+ "seconds": 271
+}

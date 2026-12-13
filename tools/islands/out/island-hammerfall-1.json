@@ -1,0 +1,17 @@
+{
+ "name": "hammerfall",
+ "candidate": 1,
+ "width": 533,
+ "height": 533,
+ "metres_per_px": 90,
+ "conditioning_m": 500.0,
+ "climate": [
+  12.0,
+  600.0,
+  800.0,
+  40.0
+ ],
+ "model": "xandergos/terrain-diffusion-90m",
+ "seed": 20261213,
+ "seconds": 208
+}
