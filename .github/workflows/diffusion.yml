@@ -1,6 +1,8 @@
-# Makes the base ground with Terrain Diffusion (tools/diffusion/generate.py) on a CPU runner and commits the
-# result back to the branch. Runs when the `diffusion-gen` branch is pushed (or by hand). tools/diffusion/mode
-# says "test" (time one band) or "full". A run that hits the time limit saves its progress; push again to carry on.
+# Makes the base ground with Terrain Diffusion (tools/diffusion/generate.py) on CPU runners and commits the result
+# back to the branch. Runs when the `diffusion-gen` branch is pushed (or by hand). tools/diffusion/mode says
+# "test" (time one band) or "full". In a full run, four runners each make a block of the island's rows (about
+# 1.6 hours each); a last job puts them together, turns them into the delta the game adds (data/base-delta.bin)
+# and commits both.
 name: Terrain Diffusion base
 on:
   push:
@@ -10,10 +12,18 @@ on:
 permissions:
   contents: write
 
+env:
+  TD_COMMIT: e8dcb4b1a834ab2f6b1a6f5256ed7c9f2f3e8230
+  PARTS: "4"
+
 jobs:
-  generate:
+  part:
     runs-on: ubuntu-latest
     timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - name: Rust
@@ -27,7 +37,7 @@ jobs:
       - name: Terrain Diffusion (pinned) on the CPU build of PyTorch
         run: |
           git clone https://github.com/xandergos/terrain-diffusion /tmp/td
-          git -C /tmp/td checkout e8dcb4b1a834ab2f6b1a6f5256ed7c9f2f3e8230
+          git -C /tmp/td checkout "$TD_COMMIT"
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
           grep -viE '^(torch|torchvision|torchmetrics|torch-fidelity|wandb|optuna|earthengine-api|cartopy|lpips)' /tmp/td/requirements.txt > /tmp/req.txt
           pip install -r /tmp/req.txt
@@ -35,19 +45,61 @@ jobs:
         env:
           PYTHONPATH: /tmp/td
         run: |
-          mode=$(cat tools/diffusion/mode 2>/dev/null || echo test)
-          extra=""
-          if [ "$mode" = "test" ]; then extra="--test"; fi
           set -o pipefail
-          # (it asks once whether to fetch WorldClim's climate grids, used for its stand-in climate)
-          # (run from the model's checkout: it reads its own data/global files by relative path)
+          mode=$(cat tools/diffusion/mode 2>/dev/null || echo test)
           out="$GITHUB_WORKSPACE/tools/diffusion/out"
-          (cd /tmp/td && printf 'y\n' | python "$GITHUB_WORKSPACE/tools/diffusion/generate.py" "$out" --hours 5.0 $extra) 2>&1 | tee "$out/log.txt"
-      - name: Save the result to the branch
+          if [ "$mode" = "test" ]; then
+            if [ "${{ matrix.part }}" != "0" ]; then exit 0; fi
+            extra="--test"
+          else
+            extra="--part ${{ matrix.part }} --parts $PARTS"
+          fi
+          # (run from the model's checkout: it reads its own data/global files by relative path; it asks once
+          # whether to fetch WorldClim's climate grids, used for its stand-in climate)
+          (cd /tmp/td && printf 'y\n' | python "$GITHUB_WORKSPACE/tools/diffusion/generate.py" "$out" --hours 5.2 $extra) 2>&1 | tee "$out/log-${{ matrix.part }}.txt"
+      - uses: actions/upload-artifact@v4
         if: always()
+        with:
+          name: part-${{ matrix.part }}
+          path: tools/diffusion/out/
+          retention-days: 7
+
+  merge:
+    needs: part
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: part-*
+          path: /tmp/parts
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Put the parts together and make the delta
+        run: |
+          mkdir -p tools/diffusion/out
+          cp /tmp/parts/part-*/*.npz tools/diffusion/out/ 2>/dev/null || true
+          cp /tmp/parts/part-*/log-*.txt tools/diffusion/out/ 2>/dev/null || true
+          cp /tmp/parts/part-0/cond.* tools/diffusion/out/ 2>/dev/null || true
+          cp /tmp/parts/part-0/test-band.png tools/diffusion/out/ 2>/dev/null || true
+          mode=$(cat tools/diffusion/mode 2>/dev/null || echo test)
+          if [ "$mode" = "full" ]; then
+            pip install numpy pillow
+            python tools/diffusion/generate.py tools/diffusion/out --merge "$PARTS"
+            cargo run --release --bin diffusion_delta -- tools/diffusion/out data/base-delta.bin
+          fi
+      - name: Save the result to the branch
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f tools/diffusion/out/
+          # (the parts' working files stay in the run's artifacts)
+          for f in tools/diffusion/out/*.json tools/diffusion/out/*.png tools/diffusion/out/*.txt tools/diffusion/out/cond.f32 tools/diffusion/out/base.i16 data/base-delta.bin; do
+            if [ -e "$f" ]; then git add -f "$f"; fi
+          done
           git commit -m "Terrain Diffusion: generated base ($(cat tools/diffusion/mode 2>/dev/null || echo test) run ${{ github.run_id }})" || exit 0
           git push origin HEAD:${{ github.ref_name }}
