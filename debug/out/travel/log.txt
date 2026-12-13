@@ -1,0 +1,5 @@
+[10.2s] console.log: %cWARN%c /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy_render-0.20.1/src/renderer/mod.rs:313%c The selected adapter is using a driver that only supports software rendering. This is likely to be very slow. See https://bevy.org/learn/errors/b0006/ color: orange; background: #4
+[10.2s] console.log: %cWARN%c /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy_pbr-0.20.1/src/ssao/mod.rs:68%c ScreenSpaceAmbientOcclusionPlugin not loaded. GPU lacks support: Limits::max_storage_textures_per_shader_stage is less than 5. color: orange; background: #444 color: gray; font-style: ital
+[13.7s] world drawing
+[573.8s] 32b-southeast-farm: 281/281 built, 140 in view, 281 kept
+[627.0s] 32c-southeast-farm-from-above: 283/290 built, 182 in view, 284 kept
