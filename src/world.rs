@@ -54,6 +54,8 @@ pub struct Terrain {
     /// The bridge across the Great Canyon (its deck keeps its real width) and the city on it.
     pub bridge: BridgeSite,
     pub city: Vec<Lot>,
+    /// The Southeast farm's levelled ground height (see `crate::models::farm`).
+    pub farm_y: f64,
     /// Landmarks.
     pub outpost: Outpost,
     pub terraces: Option<Terraces>,
@@ -145,11 +147,13 @@ impl Terrain {
         });
         let seasonal_basin = full.seasonal_basin.as_ref().map(|b| SeasonalBasin { x: b.x * S, z: b.z * S, r: b.r * S, depth: b.depth * S, rim: b.rim * S, seed: b.seed });
         let standing_stones = full.standing_stones.as_ref().map(|st| StandingStones { x: st.x * S, z: st.z * S, seed: st.seed });
+        let farm_y = full.height(crate::models::farm::AT.0 / S, crate::models::farm::AT.1 / S) * S;
         Terrain {
             everest: p(full.everest),
             helens: p(full.helens),
             bridge,
             city,
+            farm_y,
             outpost,
             terraces,
             oases,
@@ -173,13 +177,24 @@ impl Terrain {
 
     /// Ground height (metres; negative is the sea floor).
     pub fn height(&self, wx: f64, wz: f64) -> f64 {
-        self.full.height(wx / S, wz / S) * S
+        self.levelled(wx, wz, self.full.height(wx / S, wz / S) * S)
+    }
+
+    /// The farm's ground is levelled to one height, easing back into the land round it.
+    fn levelled(&self, wx: f64, wz: f64, h: f64) -> f64 {
+        let (fx, fz) = crate::models::farm::AT;
+        let (dx, dz) = (wx - fx, wz - fz);
+        if dx.abs() > crate::models::farm::FADE || dz.abs() > crate::models::farm::FADE {
+            return h;
+        }
+        let w = crate::models::farm::level_weight(dx, dz);
+        h + (self.farm_y - h) * w
     }
 
     /// Everything about a spot: heights, water levels and the distance to the shore in this world's metres.
     pub fn sample(&self, wx: f64, wz: f64) -> Sample {
         let mut s = self.full.sample(wx / S, wz / S);
-        s.h *= S;
+        s.h = self.levelled(wx, wz, s.h * S);
         s.water = s.water.map(|w| w * S);
         s.shore *= S;
         s
