@@ -1,0 +1,10 @@
+{
+ "name": "frostholm",
+ "width": 355,
+ "height": 355,
+ "metres_per_px": 90,
+ "conditioning_m": 500.0,
+ "model": "xandergos/terrain-diffusion-90m",
+ "seed": 20261213,
+ "seconds": 81
+}
