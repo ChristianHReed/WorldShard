@@ -1,0 +1,78 @@
+# Makes the new islands' ground with Terrain Diffusion's detailed stage (tools/islands/islands.py) on a CPU runner
+# and commits it to the branch. Runs when the `islands-gen` branch is pushed (or by hand). tools/islands/mode says
+# "test" (the first island only, to time it) or "full" (one runner per island).
+name: Island terrain
+on:
+  push:
+    branches: [islands-gen]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  TD_COMMIT: e8dcb4b1a834ab2f6b1a6f5256ed7c9f2f3e8230
+
+jobs:
+  island:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      matrix:
+        island: [frostholm, ember-isle, hammerfall, sunreef, mistwood]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test mode makes the first island only
+        id: mode
+        run: |
+          mode=$(cat tools/islands/mode 2>/dev/null || echo test)
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          if [ "$mode" = "test" ] && [ "${{ matrix.island }}" != "frostholm" ]; then echo "skip=1" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/setup-python@v5
+        if: steps.mode.outputs.skip != '1'
+        with:
+          python-version: "3.11"
+      - name: Terrain Diffusion (pinned) on the CPU build of PyTorch
+        if: steps.mode.outputs.skip != '1'
+        run: |
+          git clone https://github.com/xandergos/terrain-diffusion /tmp/td
+          git -C /tmp/td checkout "$TD_COMMIT"
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          grep -viE '^(torch|torchvision|torchmetrics|torch-fidelity|wandb|optuna|earthengine-api|cartopy|lpips)' /tmp/td/requirements.txt > /tmp/req.txt
+          pip install -r /tmp/req.txt
+      - name: Generate
+        if: steps.mode.outputs.skip != '1'
+        env:
+          PYTHONPATH: /tmp/td
+        run: |
+          set -o pipefail
+          out="$GITHUB_WORKSPACE/tools/islands/out"
+          mkdir -p "$out"
+          (cd /tmp/td && printf 'y\n' | python "$GITHUB_WORKSPACE/tools/islands/islands.py" "$out" --only "${{ matrix.island }}") 2>&1 | tee "$out/log-${{ matrix.island }}.txt"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.mode.outputs.skip != '1'
+        with:
+          name: island-${{ matrix.island }}
+          path: tools/islands/out/
+          retention-days: 7
+
+  save:
+    needs: island
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: island-*
+          path: /tmp/parts
+      - name: Save the islands to the branch
+        run: |
+          mkdir -p tools/islands/out
+          cp /tmp/parts/island-*/* tools/islands/out/ 2>/dev/null || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f tools/islands/out/
+          git commit -m "Island terrain: $(cat tools/islands/mode 2>/dev/null || echo test) run ${{ github.run_id }}" || exit 0
+          git push origin HEAD:${{ github.ref_name }}
