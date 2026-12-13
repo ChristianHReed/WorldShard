@@ -1288,6 +1288,17 @@ pub fn detail_placements(t: &Terrain, ci: i64, cj: i64) -> Vec<Placement> {
             let region = if s.mix2 > 0.0 && (pick * 173.0).fract() < s.mix2 as f64 { s.region2 } else { s.region };
             let choice: Option<(u16, f64, Tint)> = if s.rock > 0.92 && s.tor < 0.5 {
                 None
+            } else if s.bloom > 0.05 {
+                // a flower meadow (the Flower Basin): flowers thick in drifts, grass between
+                if q < 0.3 * s.bloom as f64 {
+                    Some((v(FLOWER, 4), 0.32 + size * 0.15, Tint::Normal))
+                } else if q < 0.3 * s.bloom as f64 + 0.08 {
+                    Some((v(GRASS, 2), 0.35 + size * 0.2, Tint::Normal))
+                } else if q < 0.3 * s.bloom as f64 + 0.1 {
+                    Some((v(CLOVER, 2), 0.3 + size * 0.15, Tint::Normal))
+                } else {
+                    None
+                }
             } else if s.ash > 0.45 {
                 (q < 0.02).then(|| (v(PEBBLE, 5), 1.0 + size * 2.0, Tint::Normal))
             } else if s.oasis > 0.3 {
