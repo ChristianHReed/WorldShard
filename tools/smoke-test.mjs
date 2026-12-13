@@ -284,12 +284,12 @@ try {
     ["37-north-pass", { x: 395148, z: -698385, fly: 1, y: 4630, yaw: 0.515, pitch: -0.12, hours: 11 }],
     ["38-headland-cliffs", { x: -575013, z: 1595389, fly: 1, y: 90, yaw: 0.75, pitch: 0.0, hours: 16 }],
     ["39-tableland-escarpment", { x: -572326, z: 806442, yaw: 1.571, pitch: 0.06, hours: 15 }],
-    // the islands out in the Rim Sea (src/worldgen/isles.rs), from the air on their side facing the main island
-    ["40a-isle-frostholm", { real: true, x: -23906, z: -684582, fly: 1, y: 1200, yaw: -0.035, pitch: -0.056, hours: 11 }],
-    ["40b-isle-ember-isle", { real: true, x: 485720, z: -303511, fly: 1, y: 1500, yaw: 1.012, pitch: -0.056, hours: 11 }],
-    ["40c-isle-hammerfall", { real: true, x: 600592, z: 195144, fly: 1, y: 1800, yaw: 1.885, pitch: -0.056, hours: 11 }],
-    ["40d-isle-sunreef", { real: true, x: -121944, z: 691582, fly: 1, y: 900, yaw: -2.967, pitch: -0.056, hours: 11 }],
-    ["40e-isle-mistwood", { real: true, x: -546579, z: -382719, fly: 1, y: 2100, yaw: -0.960, pitch: -0.056, hours: 11 }],
+    // the islands out in the Rim Sea (src/worldgen/isles.rs), from just off their shore on the side facing the main island
+    ["40a-isle-frostholm", { real: true, x: -23993, z: -687081, fly: 1, y: 150, yaw: -0.035, pitch: 0.03, hours: 11 }],
+    ["40b-isle-ember-isle", { real: true, x: 488370, z: -305167, fly: 1, y: 200, yaw: 1.012, pitch: 0.03, hours: 11 }],
+    ["40c-isle-hammerfall", { real: true, x: 604159, z: 196303, fly: 1, y: 120, yaw: 1.885, pitch: 0.03, hours: 11 }],
+    ["40d-isle-sunreef", { real: true, x: -122270, z: 693428, fly: 1, y: 50, yaw: -2.967, pitch: 0.03, hours: 11 }],
+    ["40e-isle-mistwood", { real: true, x: -550163, z: -385228, fly: 1, y: 150, yaw: -0.96, pitch: 0.03, hours: 11 }],
   ];
   for (const [name, v0, mustHave, mustNot] of jumps) {
     const v = scaled(v0);

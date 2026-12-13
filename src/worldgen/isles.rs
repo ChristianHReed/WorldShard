@@ -220,11 +220,11 @@ impl Isle {
             Kind::Mist => shore(20.0) + land * (self.top * rel.powf(0.9) + 60.0),
             Kind::Ember => {
                 // the cone, its crater, and the broken ground round it
-                let cone = (1.0 - rho / (0.6 * self.r)).max(0.0).powf(1.5) * 2_400.0;
+                let cone = (1.0 - rho / (0.6 * self.r)).max(0.0).powf(1.6) * 4_000.0;
                 let crater_r = 0.06 * self.r;
                 let pit = sm(crater_r * 1.15, crater_r * 0.6, rho);
                 spot.crater = pit;
-                shore(20.0) + land * (self.top * rel + cone) - pit * 480.0
+                shore(20.0) + land * (self.top * rel + cone) - pit * 700.0
             }
             Kind::Crater | Kind::Atoll => {
                 let (lr, depth, gap) = self.lagoon.unwrap();
@@ -277,11 +277,11 @@ impl Isles {
     pub fn new() -> Isles {
         // (the places, sizes and heights at a quarter size are a quarter of these)
         let list = vec![
-            Isle::new("Frostholm", "A cold, windswept island of bare rock and snow", Kind::Frost, (-97_996.0, -2_806_288.0), 40_000.0, 0, 1_600.0, 101, include_bytes!("../../data/islands/frostholm.bin")),
+            Isle::new("Frostholm", "A cold, windswept island of bare rock and snow", Kind::Frost, (-97_996.0, -2_806_288.0), 40_000.0, 0, 2_400.0, 101, include_bytes!("../../data/islands/frostholm.bin")),
             Isle::new("Ember Isle", "A young volcano with black sand beaches", Kind::Ember, (2_014_964.0, -1_259_088.0), 50_000.0, 1, 500.0, 202, include_bytes!("../../data/islands/ember-isle.bin")),
             Isle::new("Hammerfall", "A ring of cliffs round a flooded crater", Kind::Crater, (2_499_376.0, 812_096.0), 60_000.0, 2, 400.0, 303, include_bytes!("../../data/islands/hammerfall.bin")),
             Isle::new("Sunreef", "White sand round a warm lagoon", Kind::Atoll, (-496_632.0, 2_816_552.0), 30_000.0, 3, 100.0, 404, include_bytes!("../../data/islands/sunreef.bin")),
-            Isle::new("Mistwood", "A rain-soaked island of steep forest and inlets", Kind::Mist, (-2_283_796.0, -1_599_132.0), 70_000.0, 5, 1_500.0, 505, include_bytes!("../../data/islands/mistwood.bin")),
+            Isle::new("Mistwood", "A rain-soaked island of steep forest and inlets", Kind::Mist, (-2_283_796.0, -1_599_132.0), 70_000.0, 5, 2_200.0, 505, include_bytes!("../../data/islands/mistwood.bin")),
         ];
         Isles { list }
     }

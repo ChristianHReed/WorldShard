@@ -94,11 +94,11 @@ Five islands of their own kinds, 200–300 km off the coast, one off each side b
 
 | Island | Off | Grid square | Size | What it is like |
 |---|---|---|---|---|
-| **Frostholm** | the North, 260 km out | BC41 | about 25 km long | Cold and windswept: grey rock, moss in the hollows, snow on the heights (to about 440 m), fjords winding in, sea stacks off its cliffs. Sparse pines. |
-| **Ember Isle** | the Northeast, 200 km out | BN49 | about 25 km | A young volcano: a dark basalt cone about 600 m high with lava glowing in its crater, ash on its slopes, a little green lower down, black sand beaches. |
+| **Frostholm** | the North, 260 km out | BC41 | about 25 km long | Cold and windswept: grey rock, moss in the hollows, snow on the heights (to about 640 m), fjords winding in, sea stacks off its cliffs. Sparse pines. |
+| **Ember Isle** | the Northeast, 200 km out | BN49 | about 25 km | A young volcano: a dark basalt cone about 900 m high with lava glowing in its crater, ash on its slopes, a little green lower down, black sand beaches. |
 | **Hammerfall** | the Southeast, 220 km out | BP60 | about 30 km | A ring of cliffs up to about 230 m round a flooded crater lagoon, open to the sea on the south-east; grass on the ring's top, cracked grey stone in its cliffs. Left from when Thor's hammer broke the Earth. |
 | **Sunreef** | the South, 300 km out | BA70 | about 15 km | Low and warm (under 35 m): white sand all round a shallow turquoise lagoon that opens to the sea on the south-west, green inland. |
-| **Mistwood** | the Northwest, 230 km out | AR48 | about 35 km | Always raining: steep, deeply cut hills under thick wet forest, dark rock where it is too steep for trees, inlets winding far in. |
+| **Mistwood** | the Northwest, 230 km out | AR48 | about 35 km | Always raining: steep, deeply cut hills (to about 550 m) under thick wet forest, dark rock where it is too steep for trees, inlets winding far in. |
 
 Their plants are, for now, the plants of the region each lies off; palms for Sunreef and giant mossy trees for Mistwood are to come.
 
