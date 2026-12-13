@@ -7,7 +7,9 @@
 //! World space: metres, +x east, +z south, y up, island centre at (0, 0).
 
 use super::borders::{BorderPath, BridgeSite, Canyon, River, ABUTMENT_BLEND, ABUTMENT_R, DECK_HALF_W};
-use super::features::{needle_height, Needle, Oasis, Outpost, Tableland, Terraces};
+use super::features::{
+    needle_height, DryCreek, NaturalArch, Needle, Oasis, Outpost, PlateauEdge, RockDome, SinkholeOasis, Tableland, Terraces,
+};
 use super::island::*;
 use super::noise::{angd, lerp, sm, Rng};
 
@@ -404,10 +406,15 @@ pub struct Terrain {
     pub bridge: BridgeSite,
     /// The bridge city's buildings, sorted along the deck.
     pub city: Vec<crate::city::Lot>,
-    /// Tablelands linking regions, oases in the dune sea, the Needles, the
+    /// Tablelands, the Southwest and Northeast landforms, the Needles, the
     /// Terrace Lakes and the ruined outpost (see `features.rs`).
     pub tablelands: Vec<Tableland>,
+    pub rock_domes: Vec<RockDome>,
+    pub dry_creeks: Vec<DryCreek>,
+    pub plateau_edge: Option<PlateauEdge>,
     pub oases: Vec<Oasis>,
+    pub sinkhole_oases: Vec<SinkholeOasis>,
+    pub natural_arch: Option<NaturalArch>,
     pub needles: Vec<Needle>,
     pub terraces: Option<Terraces>,
     pub outpost: Outpost,
@@ -446,7 +453,12 @@ impl Terrain {
             features: false,
             city: Vec::new(),
             tablelands: Vec::new(),
+            rock_domes: Vec::new(),
+            dry_creeks: Vec::new(),
+            plateau_edge: None,
             oases: Vec::new(),
+            sinkhole_oases: Vec::new(),
+            natural_arch: None,
             needles: Vec::new(),
             terraces: None,
             outpost: Outpost { x: 0.0, z: 0.0, y: f64::NAN, facing: (1.0, 0.0) },
@@ -558,6 +570,39 @@ impl Terrain {
             oases.push(Oasis { x, z, r, floor: low - 12.0 });
         }
         t.oases = oases;
+        // Steep sinkhole oases in the Northeast's dune sea and badlands.
+        for (deg, desired_r, r, depth, seed, zone) in [(-14.0, 294.0, 1_100.0, 175.0, 23.8, 2usize), (-32.0, 322.0, 1_350.0, 210.0, 42.6, 1usize)] {
+            let (mx, my) = (0..60)
+                .find_map(|k| {
+                    let rp = desired_r - k as f64 * 3.0;
+                    if rp < 170.0 {
+                        return None;
+                    }
+                    let (mx, my) = pol(deg, rp);
+                    let mut weights = [0.0; 6];
+                    t.island.region_weights(deg, mx, my, &mut weights);
+                    let (x, z) = to_world(mx, my);
+                    let zones = t.ne_zones_at(x, z);
+                    (t.island.land_at(mx, my) > 0.12 && weights[1] > 0.7 && zones[zone] > 0.5).then_some((mx, my))
+                })
+                .expect("Northeast has land in the dune sea and badlands for the sinkholes");
+            let (x, z) = to_world(mx, my);
+            let mut rim_sum = 0.0;
+            let mut rim_n = 0;
+            for k in 0..32 {
+                let a = k as f64 / 32.0 * std::f64::consts::TAU;
+                let (sx, sz) = (x + a.cos() * r * 2.2, z + a.sin() * r * 2.2);
+                let p = t.map_pt(sx, sz);
+                let mut weights = [0.0; 6];
+                t.island.region_weights(p.deg, p.x, p.y, &mut weights);
+                if t.island.land_at(p.x, p.y) > 0.0 && weights[1] > 0.7 {
+                    rim_sum += t.height_no_lakes(sx, sz);
+                    rim_n += 1;
+                }
+            }
+            let rim = if rim_n > 0 { rim_sum / rim_n as f64 } else { t.height_no_lakes(x, z) + depth };
+            t.sinkhole_oases.push(SinkholeOasis { x, z, r, rim, depth, seed });
+        }
         // the Needles: rock spires on an islet off the South coast, and in
         // the sea around it
         {
@@ -571,6 +616,116 @@ impl Terrain {
                 t.needles.push(Needle { x: cx + a.cos() * d, z: cz + a.sin() * d, r: 70.0 + top * 0.22, top });
             }
         }
+        // rock domes in the Southwest grasslands, including the Three
+        // Sisters cluster and the Lone Sentinel as the fourth dome
+        let placements = [
+            (146.0, 232.0, 2_100.0, 720.0, 0.10),
+            (146.7, 232.2, 1_850.0, 650.0, 0.50),
+            (145.4, 232.5, 1_700.0, 590.0, 0.85),
+            (164.0, 292.0, 1_800.0, 850.0, 0.65),
+            (137.0, 190.0, 1_100.0, 520.0, 0.15),
+            (153.0, 190.0, 900.0, 470.0, 0.80),
+            (170.0, 207.0, 1_050.0, 560.0, 0.45),
+            (137.0, 241.0, 1_250.0, 620.0, 0.90),
+            (155.0, 252.0, 850.0, 480.0, 0.25),
+            (171.0, 264.0, 1_000.0, 540.0, 0.60),
+            (140.0, 286.0, 1_400.0, 700.0, 0.35),
+            (151.0, 307.0, 1_200.0, 650.0, 0.80),
+            (170.0, 324.0, 900.0, 570.0, 0.10),
+            (138.0, 337.0, 1_100.0, 610.0, 0.70),
+            (158.0, 349.0, 1_300.0, 680.0, 0.40),
+        ];
+        let mut rd_rng = Rng::new(18_507);
+        for (k, &(deg, rp, radius, top, blocky)) in placements.iter().enumerate() {
+            let jitter = if k < 3 { 0.35 } else { 2.0 };
+            let radial_jitter = if k < 3 { 0.45 } else { 7.0 };
+            let valid = |deg: f64, rp: f64| {
+                let (mx, my) = pol(deg, rp);
+                let mut weights = [0.0; 6];
+                t.island.region_weights(deg, mx, my, &mut weights);
+                (t.island.land_at(mx, my) > 0.10 && weights[4] > 0.7).then_some((mx, my))
+            };
+            let spot = (0..24).find_map(|_| {
+                let candidate_deg = deg + (rd_rng.next() - 0.5) * 2.0 * jitter;
+                let candidate_rp = rp + (rd_rng.next() - 0.5) * 2.0 * radial_jitter;
+                valid(candidate_deg, candidate_rp)
+            });
+            let (mx, my) = spot.unwrap_or_else(|| {
+                (180..=360)
+                    .step_by(2)
+                    .flat_map(|candidate_rp| {
+                        (135..=172).map(move |candidate_deg| (candidate_deg as f64, candidate_rp as f64))
+                    })
+                    .find_map(|(candidate_deg, candidate_rp)| valid(candidate_deg, candidate_rp))
+                    .expect("Southwest has land for the rock dome placements")
+            });
+            let (x, z) = to_world(mx, my);
+            let size = 0.94 + 0.12 * rd_rng.next();
+            let height = 0.97 + 0.06 * rd_rng.next();
+            let blockiness = (blocky + (rd_rng.next() - 0.5) * 0.12).clamp(0.0, 1.0);
+            t.rock_domes.push(RockDome { x, z, r: radius * size, top: top * height, seed: rd_rng.next() * 100.0, blocky: blockiness });
+        }
+        // The primary dry creek starts in the inner Southwest, crosses the
+        // starting grasslands, and bends toward the coast.
+        let creek_map = [
+            (150.0, 185.0),
+            (146.0, 202.0),
+            (151.0, 220.0),
+            (150.0, 235.0),
+            (157.0, 250.0),
+            (164.0, 274.0),
+            (160.0, 298.0),
+            (152.0, 321.0),
+            (149.0, 344.0),
+            (156.0, 366.0),
+        ];
+        let creek_points = creek_map
+            .iter()
+            .map(|&(deg, r)| {
+                let (mx, my) = pol(deg, r);
+                to_world(mx, my)
+            })
+            .collect();
+        t.dry_creeks.push(DryCreek::new(creek_points, 30.0, 5.5, 31.7));
+
+        // A short scarp beside the starting approach; its lower side faces
+        // southwest and drops toward the creek.
+        let (mx, my) = pol(150.0, 232.0);
+        let (cx, cz) = to_world(mx, my);
+        let a = 150.0_f64.to_radians();
+        let tangent = (-a.sin(), a.cos());
+        let half_len = 7_000.0;
+        t.plateau_edge = Some(PlateauEdge {
+            start: (cx - tangent.0 * half_len, cz - tangent.1 * half_len),
+            end: (cx + tangent.0 * half_len, cz + tangent.1 * half_len),
+            downhill: (a.cos(), a.sin()),
+            drop: 240.0,
+            reach: 7_000.0,
+            cliff_width: 180.0,
+            seed: 8.3,
+        });
+        // A broad, high arch in the Northeast badlands, with its feet set
+        // into the existing ground and the opening clear beneath the crown.
+        let (mx, my) = pol(-35.0, 300.0);
+        let (x, z) = to_world(mx, my);
+        let a = 38.0_f64.to_radians();
+        let axis = (a.cos(), a.sin());
+        let span = 24_000.0;
+        let left = (x - axis.0 * span * 0.5, z - axis.1 * span * 0.5);
+        let right = (x + axis.0 * span * 0.5, z + axis.1 * span * 0.5);
+        let base = (t.height_no_lakes(left.0, left.1) + t.height_no_lakes(right.0, right.1)) * 0.5;
+        t.natural_arch = Some(NaturalArch {
+            x,
+            z,
+            axis,
+            span,
+            pillar_r: 2_600.0,
+            height: 2_100.0,
+            thickness: 480.0,
+            depth: 3_600.0,
+            base,
+            seed: 51.4,
+        });
         // the Terrace Lakes: on low Northwest ground clear of its big lakes,
         // stepping down away from the North's range
         'find: for deg in (196..=234).rev().step_by(3) {
@@ -828,6 +983,9 @@ impl Terrain {
         for tb in &self.tablelands {
             h = tb.lift(n, wx, wz, h);
         }
+        for dm in &self.rock_domes {
+            h = dm.lift(n, wx, wz, h);
+        }
         // a range of lesser mountains around the giants
         let mask = ((-(d1 / RANGE_R).powf(1.6)).exp() + 0.35 * (-(d2 / 110_000.0).powf(1.6)).exp()).min(1.0);
         if mask > 0.002 {
@@ -916,11 +1074,17 @@ impl Terrain {
         for oa in &self.oases {
             h = oa.shape(wx, wz, h);
         }
+        for oa in &self.sinkhole_oases {
+            h = oa.shape(n, wx, wz, h);
+        }
         if let Some(tr) = &self.terraces {
             h = tr.shape(n, wx, wz, h);
         }
         if self.features {
             h = self.border_features(p, wx, wz, h);
+        }
+        if let Some(arch) = &self.natural_arch {
+            h = arch.lift(n, wx, wz, h);
         }
         h
     }
@@ -946,6 +1110,12 @@ impl Terrain {
             if let Some((d, s)) = rv.locate(n, wx, wz, p.r) {
                 h = rv.cut(h, d, s);
             }
+        }
+        if let Some(edge) = &self.plateau_edge {
+            h = edge.lower(n, wx, wz, h);
+        }
+        for creek in &self.dry_creeks {
+            h = creek.lower(n, wx, wz, h);
         }
         h
     }
@@ -1450,6 +1620,31 @@ impl Terrain {
                     }
                 }
             }
+            // sinkhole pools at the bottom of their steep walls, with
+            // vegetation concentrated around the rim
+            for oa in &self.sinkhole_oases {
+                let g = oa.green(n, wx, wz);
+                if g > 0.0 {
+                    mix!([104.0, 140.0, 62.0], g * 0.9);
+                    s.oasis = s.oasis.max(g as f32);
+                    s.sand *= 1.0 - g as f32;
+                    s.wet = s.wet.max(g as f32 * 0.35);
+                }
+                if let Some(lv) = oa.water(n, wx, wz) {
+                    if h < lv {
+                        s.water = Some(lv);
+                        s.wet = 1.0;
+                    }
+                }
+            }
+            if let Some(arch) = &self.natural_arch {
+                let rock = arch.rocky(n, wx, wz);
+                if rock > 0.0 {
+                    mix!([136.0, 113.0, 82.0], rock * 0.85);
+                    s.rock = s.rock.max(rock as f32);
+                    s.forest *= 1.0 - rock as f32;
+                }
+            }
             // the Terrace Lakes: rocky step edges, the lakes and their streams
             if let Some(tr) = &self.terraces {
                 let rk = tr.rocky(wx, wz);
@@ -1551,6 +1746,12 @@ impl Terrain {
         if self.needles.first().is_some_and(|nd| (wx - nd.x).hypot(wz - nd.z) < 12_000.0) {
             return ("The Needles", "Rock spires off the South coast");
         }
+        if self.natural_arch.as_ref().is_some_and(|a| (wx - a.x).hypot(wz - a.z) < a.span * 0.6 + a.pillar_r * 2.0) {
+            return ("The Windcut Arch", "A natural stone arch above the badlands");
+        }
+        if self.sinkhole_oases.iter().any(|oa| (wx - oa.x).hypot(wz - oa.z) < oa.r * 2.5) {
+            return ("The Sunken Oases", "Deep pools in the Northeast badlands");
+        }
         if self.oases.iter().any(|oa| (wx - oa.x).hypot(wz - oa.z) < oa.r * 3.5) {
             return ("Oasis", "Water in the dune sea");
         }
@@ -1572,6 +1773,77 @@ impl Default for Terrain {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn southwest_rock_domes_are_placed_on_southwest_land() {
+        let t = Terrain::new();
+        assert_eq!(t.rock_domes.len(), 15);
+        for dome in &t.rock_domes {
+            let p = t.map_pt(dome.x, dome.z);
+            let mut weights = [0.0; 6];
+            t.island.region_weights(p.deg, p.x, p.y, &mut weights);
+            assert!(t.island.land_at(p.x, p.y) > 0.0);
+            assert!(weights[4] > 0.7);
+            let h = t.height(dome.x, dome.z);
+            let ring = t.height(dome.x + dome.r * 2.2, dome.z);
+            assert!(h > ring + 100.0, "dome at {},{} rises from {ring} to {h}", dome.x, dome.z);
+        }
+    }
+
+    #[test]
+    fn southwest_creek_and_plateau_fall_are_placed_on_land() {
+        let t = Terrain::new();
+        assert_eq!(t.dry_creeks.len(), 1);
+        let creek = &t.dry_creeks[0];
+        assert!((15.0..=40.0).contains(&creek.width));
+        assert!((2.0..=8.0).contains(&creek.depth));
+        for &(x, z) in &creek.points {
+            let p = t.map_pt(x, z);
+            let mut weights = [0.0; 6];
+            t.island.region_weights(p.deg, p.x, p.y, &mut weights);
+            assert!(t.island.land_at(p.x, p.y) > 0.0, "creek point at {x},{z} is not on land");
+            assert!(weights[4] > 0.7, "creek point at {x},{z} is not in the Southwest");
+        }
+
+        let edge = t.plateau_edge.as_ref().unwrap();
+        let mid = ((edge.start.0 + edge.end.0) * 0.5, (edge.start.1 + edge.end.1) * 0.5);
+        let high = (mid.0 - edge.downhill.0 * 500.0, mid.1 - edge.downhill.1 * 500.0);
+        let low = (mid.0 + edge.downhill.0 * 500.0, mid.1 + edge.downhill.1 * 500.0);
+        let p = t.map_pt(mid.0, mid.1);
+        let mut weights = [0.0; 6];
+        t.island.region_weights(p.deg, p.x, p.y, &mut weights);
+        assert!(t.island.land_at(p.x, p.y) > 0.0 && weights[4] > 0.7);
+        assert!(t.height(high.0, high.1) > t.height(low.0, low.1) + 150.0);
+    }
+
+    #[test]
+    fn northeast_sinkholes_and_arch_are_landmarks_on_land() {
+        let t = Terrain::new();
+        assert_eq!(t.sinkhole_oases.len(), 2);
+        for (k, oasis) in t.sinkhole_oases.iter().enumerate() {
+            let p = t.map_pt(oasis.x, oasis.z);
+            let mut weights = [0.0; 6];
+            t.island.region_weights(p.deg, p.x, p.y, &mut weights);
+            assert!(t.island.land_at(p.x, p.y) > 0.0 && weights[1] > 0.7);
+            let zones = t.ne_zones_at(oasis.x, oasis.z);
+            assert!(zones[if k == 0 { 2 } else { 1 }] > 0.5);
+            assert!((150.0..=250.0).contains(&oasis.depth));
+            let sample = t.sample(oasis.x, oasis.z);
+            assert_eq!(sample.water, Some(oasis.level()));
+            assert!(sample.h < oasis.level() - 10.0);
+            assert!(oasis.green(&t.island.noise, oasis.x + oasis.r * 1.5, oasis.z) > 0.8);
+        }
+
+        let arch = t.natural_arch.as_ref().unwrap();
+        let p = t.map_pt(arch.x, arch.z);
+        let mut weights = [0.0; 6];
+        t.island.region_weights(p.deg, p.x, p.y, &mut weights);
+        assert!(t.island.land_at(p.x, p.y) > 0.0 && weights[1] > 0.7);
+        let left = (arch.x - arch.axis.0 * arch.span * 0.5, arch.z - arch.axis.1 * arch.span * 0.5);
+        let right = (arch.x + arch.axis.0 * arch.span * 0.5, arch.z + arch.axis.1 * arch.span * 0.5);
+        assert!(t.height(left.0, left.1) > arch.base + arch.spring() - 100.0);
+        assert!(t.height(right.0, right.1) > arch.base + arch.spring() - 100.0);
+    }
 
     #[test]
     fn island_area_matches_australia() {
