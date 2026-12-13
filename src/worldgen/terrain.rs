@@ -8,7 +8,8 @@
 
 use super::borders::{BorderPath, BridgeSite, Canyon, River, ABUTMENT_BLEND, ABUTMENT_R, DECK_HALF_W};
 use super::features::{
-    needle_height, DryCreek, NaturalArch, Needle, Oasis, Outpost, PlateauEdge, RockDome, SinkholeOasis, Tableland, Terraces,
+    needle_height, DryCreek, Fall, NaturalArch, Needle, Oasis, Outpost, PlateauEdge, PlateauFall, RockDome, SeasonalBasin, SinkholeOasis, StandingStones,
+    Tableland, Terraces,
 };
 use super::island::*;
 use super::noise::{angd, lerp, sm, Rng};
@@ -382,6 +383,8 @@ pub struct Sample {
     /// (0–0.5), so their plants mix in a transition zone.
     pub region2: u8,
     pub mix2: f32,
+    /// A flower meadow (0–1): wild flowers grow thick here.
+    pub bloom: f32,
 }
 
 /// The seeded, full-size world.
@@ -412,6 +415,12 @@ pub struct Terrain {
     pub rock_domes: Vec<RockDome>,
     pub dry_creeks: Vec<DryCreek>,
     pub plateau_edge: Option<PlateauEdge>,
+    /// The waterfall off the plateau edge, with its spring pool and plunge pool.
+    pub plateau_fall: Option<PlateauFall>,
+    /// The Southwest's seasonal lake and flower meadow, in a shallow hollow.
+    pub seasonal_basin: Option<SeasonalBasin>,
+    /// A ring of standing stones below the Three Sisters.
+    pub standing_stones: Option<StandingStones>,
     pub oases: Vec<Oasis>,
     pub sinkhole_oases: Vec<SinkholeOasis>,
     pub natural_arch: Option<NaturalArch>,
@@ -456,6 +465,9 @@ impl Terrain {
             rock_domes: Vec::new(),
             dry_creeks: Vec::new(),
             plateau_edge: None,
+            plateau_fall: None,
+            seasonal_basin: None,
+            standing_stones: None,
             oases: Vec::new(),
             sinkhole_oases: Vec::new(),
             natural_arch: None,
@@ -704,6 +716,72 @@ impl Terrain {
             cliff_width: 180.0,
             seed: 8.3,
         });
+        // The seasonal basin: a broad shallow hollow on even ground in the
+        // middle Southwest, clear of the domes and the dry creek.
+        {
+            let creek: Vec<(f64, f64)> = t.dry_creeks.iter().flat_map(|c| c.points.iter().copied()).collect();
+            let mut best: Option<(f64, f64, f64, f64)> = None;
+            for k in 0..15 {
+                for j in 0..9 {
+                    let (deg, rp) = (148.0 + k as f64, 284.0 + j as f64 * 4.0);
+                    let (mx, my) = pol(deg, rp);
+                    let mut w = [0.0; 6];
+                    t.island.region_weights(deg, mx, my, &mut w);
+                    if t.island.land_at(mx, my) < 0.12 || w[4] < 0.75 {
+                        continue;
+                    }
+                    let (x, z) = to_world(mx, my);
+                    let clear = t.rock_domes.iter().all(|dm| (x - dm.x).hypot(z - dm.z) > dm.r * 2.0 + 4_000.0)
+                        && creek.iter().all(|&(cx, cz)| (x - cx).hypot(z - cz) > 6_000.0);
+                    if !clear {
+                        continue;
+                    }
+                    let hs: Vec<f64> = (0..12)
+                        .map(|a| {
+                            let a = a as f64 / 12.0 * std::f64::consts::TAU;
+                            t.height_no_lakes(x + a.cos() * 900.0, z + a.sin() * 900.0)
+                        })
+                        .collect();
+                    let lo = hs.iter().cloned().fold(f64::MAX, f64::min);
+                    let hi = hs.iter().cloned().fold(f64::MIN, f64::max);
+                    // flattest ground nearest the asked-for spot (155°, r 300)
+                    let score = (hi - lo) + 0.3 * ((deg - 155.0).abs() * 4.0 + (rp - 300.0).abs());
+                    if best.is_none_or(|b| score < b.0) {
+                        best = Some((score, x, z, lo));
+                    }
+                }
+            }
+            if let Some((_, x, z, rim)) = best {
+                t.seasonal_basin = Some(SeasonalBasin { x, z, r: 900.0, depth: 14.0, rim, seed: 12.9 });
+            }
+        }
+        // A ring of standing stones on the flattest ground just outside the
+        // Three Sisters (the first dome), facing the plain.
+        if let Some(dm) = t.rock_domes.first() {
+            let mut best: Option<(f64, f64, f64)> = None;
+            for k in 0..24 {
+                let a = k as f64 / 24.0 * std::f64::consts::TAU;
+                for f in [1.7, 2.0, 2.4] {
+                    let (x, z) = (dm.x + a.cos() * dm.r * f, dm.z + a.sin() * dm.r * f);
+                    if t.rock_domes.iter().any(|o| (x - o.x).hypot(z - o.z) < o.r * 1.5) {
+                        continue;
+                    }
+                    let h0 = t.height_no_lakes(x, z);
+                    let slope = (0..6)
+                        .map(|b| {
+                            let b = b as f64 / 6.0 * std::f64::consts::TAU;
+                            (t.height_no_lakes(x + b.cos() * 40.0, z + b.sin() * 40.0) - h0).abs()
+                        })
+                        .fold(0.0, f64::max);
+                    if best.is_none_or(|bs| slope < bs.0) {
+                        best = Some((slope, x, z));
+                    }
+                }
+            }
+            if let Some((_, x, z)) = best {
+                t.standing_stones = Some(StandingStones { x, z, seed: 3.7 });
+            }
+        }
         // A broad, high arch in the Northeast badlands, with its feet set
         // into the existing ground and the opening clear beneath the crown.
         let (mx, my) = pol(-35.0, 300.0);
@@ -774,6 +852,48 @@ impl Terrain {
         let deck_y = rim(1.0).max(rim(-1.0)).max(5.0) + 20.0;
         t.bridge = BridgeSite { centre: (cx, cz), axis, half_len, span_half, half_w: DECK_HALF_W, deck_y, spring_half: span_half * 0.8, spring_y: deck_y - 8_000.0 };
         t.features = true;
+        // The water at Plateau Fall: a spring pool on the plateau behind the
+        // lip, a short run to the edge, the fall, and a plunge pool in a
+        // gorge cut back into the scarp (first pass).
+        if let Some(edge) = &t.plateau_edge {
+            let mid = ((edge.start.0 + edge.end.0) * 0.5, (edge.start.1 + edge.end.1) * 0.5);
+            let dl = edge.downhill.0.hypot(edge.downhill.1);
+            let down = (edge.downhill.0 / dl, edge.downhill.1 / dl);
+            // find the face: the steepest drop on a line across the scarp, then
+            // its top (the lip) and its foot
+            let along = |a: f64| (mid.0 + down.0 * a, mid.1 + down.1 * a);
+            let hs: Vec<(f64, f64)> = (0..=900)
+                .map(|k| {
+                    let a = -900.0 + k as f64 * 2.0;
+                    let p = along(a);
+                    (a, t.height_no_lakes(p.0, p.1))
+                })
+                .collect();
+            let steep = (0..hs.len() - 1).max_by(|&i, &j| (hs[i].1 - hs[i + 1].1).total_cmp(&(hs[j].1 - hs[j + 1].1))).unwrap_or(450);
+            let mut top_i = steep;
+            while top_i > 0 && hs[top_i - 1].1 - hs[top_i].1 > 0.3 {
+                top_i -= 1;
+            }
+            let mut foot_i = steep + 1;
+            while foot_i + 1 < hs.len() && hs[foot_i].1 - hs[foot_i + 1].1 > 0.3 {
+                foot_i += 1;
+            }
+            let lip_a = hs[top_i].0 - 2.0;
+            let foot_a = hs[foot_i].0 - lip_a;
+            let at = |a: f64| along(lip_a + a);
+            let lip = at(0.0);
+            let spring = at(-60.0);
+            let top = t.height_no_lakes(spring.0, spring.1) - 1.2;
+            let foot = at(foot_a + 30.0);
+            let bottom = t.height_no_lakes(foot.0, foot.1) - 0.8;
+            let pool = at(foot_a + 30.0);
+            t.plateau_fall = Some(PlateauFall {
+                fall: Fall { lip, dir: down, width: 24.0, top, bottom },
+                upper: (spring.0, spring.1, 32.0),
+                lower: (pool.0, pool.1, 40.0),
+                gorge: foot_a + 30.0,
+            });
+        }
         // the great arch springs from the walls 8 km below the deck
         let mut x = 0.0;
         while x < span_half {
@@ -986,6 +1106,9 @@ impl Terrain {
         for dm in &self.rock_domes {
             h = dm.lift(n, wx, wz, h);
         }
+        if let Some(b) = &self.seasonal_basin {
+            h = b.shape(n, wx, wz, h);
+        }
         // a range of lesser mountains around the giants
         let mask = ((-(d1 / RANGE_R).powf(1.6)).exp() + 0.35 * (-(d2 / 110_000.0).powf(1.6)).exp()).min(1.0);
         if mask > 0.002 {
@@ -1113,6 +1236,9 @@ impl Terrain {
         }
         if let Some(edge) = &self.plateau_edge {
             h = edge.lower(n, wx, wz, h);
+        }
+        if let Some(pf) = &self.plateau_fall {
+            h = pf.shape(n, wx, wz, h);
         }
         for creek in &self.dry_creeks {
             h = creek.lower(n, wx, wz, h);
@@ -1637,6 +1763,31 @@ impl Terrain {
                     }
                 }
             }
+            // the seasonal lake and the flower meadow round it
+            if let Some(b) = &self.seasonal_basin {
+                let bl = b.bloom(n, wx, wz);
+                if bl > 0.0 {
+                    mix!([92.0, 148.0, 64.0], bl * 0.6);
+                    s.bloom = s.bloom.max(bl as f32);
+                    s.forest *= 1.0 - bl as f32;
+                    s.wet = s.wet.max(bl as f32 * 0.3);
+                }
+                if let Some(lv) = b.water(n, wx, wz) {
+                    if h < lv {
+                        s.water = Some(lv);
+                        s.wet = 1.0;
+                    }
+                }
+            }
+            // Plateau Fall's pools and the run to the lip
+            if let Some(pf) = &self.plateau_fall {
+                if let Some(lv) = pf.water(wx, wz) {
+                    if h < lv {
+                        s.water = Some(lv);
+                        s.wet = 1.0;
+                    }
+                }
+            }
             if let Some(arch) = &self.natural_arch {
                 let rock = arch.rocky(n, wx, wz);
                 if rock > 0.0 {
@@ -1746,6 +1897,15 @@ impl Terrain {
         if self.needles.first().is_some_and(|nd| (wx - nd.x).hypot(wz - nd.z) < 12_000.0) {
             return ("The Needles", "Rock spires off the South coast");
         }
+        if self.seasonal_basin.as_ref().is_some_and(|b| (wx - b.x).hypot(wz - b.z) < b.r * 1.3) {
+            return ("The Flower Basin", "A seasonal lake in a meadow of wild flowers");
+        }
+        if self.standing_stones.as_ref().is_some_and(|st| (wx - st.x).hypot(wz - st.z) < 400.0) {
+            return ("The Standing Stones", "An old ring of stones below the Three Sisters");
+        }
+        if self.plateau_fall.as_ref().is_some_and(|pf| (wx - pf.fall.lip.0).hypot(wz - pf.fall.lip.1) < 600.0) {
+            return ("Plateau Fall", "A waterfall off the grassland scarp");
+        }
         if self.natural_arch.as_ref().is_some_and(|a| (wx - a.x).hypot(wz - a.z) < a.span * 0.6 + a.pillar_r * 2.0) {
             return ("The Windcut Arch", "A natural stone arch above the badlands");
         }
@@ -1813,7 +1973,9 @@ mod tests {
         let mut weights = [0.0; 6];
         t.island.region_weights(p.deg, p.x, p.y, &mut weights);
         assert!(t.island.land_at(p.x, p.y) > 0.0 && weights[4] > 0.7);
-        assert!(t.height(high.0, high.1) > t.height(low.0, low.1) + 150.0);
+        assert!(t.height(high.0, high.1) > t.height(low.0, low.1) + 80.0);
+        // the bench below stays dry land, above the sea
+        assert!(t.height(low.0, low.1) > 20.0 && t.sample(low.0, low.1).water.is_none(), "{}", t.height(low.0, low.1));
     }
 
     #[test]

@@ -69,6 +69,14 @@ The designer asked to scale the whole world down by half. Answers:
 - **Cost (first pass):** the farm's wheat and meadow are single stalks and blades, so they are drawn only as close as the small plants (44 m, 30 m on phones); further off, the field's golden ground and the grass stand in. The woods by the farm are a tree every 4.5 m or so.
 - **How it was built:** `src/models/` ports the voxel engine's farm builders to Rust; spruce, oak, birch, wheat, meadow, melons and the fence are the rules' own, the rest in the same style (first pass). Every model is made in code when a region first needs it; the Quaternius models and textures are gone.
 
+## Decisions (2026-12-13): landforms, terrain diffusion and the world builder
+New design docs (in the WorldShard project, `world-design/`): `landform-improvements.md`, `region-inspiration-mapping.md`, `terrain-diffusion.md`, `world-building-engine.md`.
+- **Order:** finish the Southwest's landforms (the Flower Basin and the Standing Stones; done in #28), then the Terrain Diffusion base, then the world builder. The rest of the landform doc's regions come after.
+- **Region-wide noise (landform doc section 2A):** skipped, because the diffusion base replaces the noise it would change. The old noise stays as the fallback when the heightmap file is missing.
+- **Terrain Diffusion:** the heightmap is made once by a GitHub job (no graphics card there, so coarser and slower); the game keeps a coarse copy for the big shapes and the current fine detail on top. Every hand-made landmark stays.
+- **Delivery:** one region per pull request, each merged when its test build passes.
+- **Plateau Fall:** the scarp's lower side used to sink below the sea and flood (about 50 m deep); it now stops above the sea, so the fall is about 55 m high (it was a 120 m cliff into water).
+
 ## Phases
 | # | Phase | Playable at the end |
 |---|---|---|

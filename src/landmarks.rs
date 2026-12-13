@@ -2,7 +2,7 @@
 //! and the Northeast's natural stone arch.
 
 use crate::meshgen::{lin3, MeshData};
-use crate::worldgen::features::{Fall, NaturalArch, Outpost};
+use crate::worldgen::features::{Fall, NaturalArch, Outpost, StandingStones};
 use crate::worldgen::noise::{Noise, Rng};
 
 /// Builds in a frame turned to face `axis`: u along it, y up, v across.
@@ -294,4 +294,63 @@ mod tests {
         assert!(mesh.positions.iter().any(|p| p[0] < -arch.span as f32 * 0.25));
         assert!(mesh.positions.iter().any(|p| p[0] > arch.span as f32 * 0.25));
     }
+}
+
+/// The ring of standing stones (first pass): thirteen tall, roughly dressed
+/// stones round a ring 14 m across the middle, some leaning, two fallen, and
+/// a low flat stone in the middle. Built at human size. Positions relative to
+/// the ring's middle in x/z, y absolute (`ground` gives the ground height at
+/// a world point).
+pub fn stones_mesh(st: &StandingStones, ground: &dyn Fn(f64, f64) -> f64) -> MeshData {
+    let mut m = MeshData::default();
+    let mut r = Rng::new(st.seed.abs().round() as u64 + 77_123);
+    let grey = [[0.62f32, 0.6, 0.55], [0.56, 0.55, 0.5], [0.66, 0.63, 0.56]];
+    let lichen = [0.6f32, 0.62, 0.42];
+    // one stone at (x, z) turned by `yaw` (u across its broad face, v through it toward the ring's middle):
+    // standing, a block `w` by `t` (half sizes) tapering up to `h`, tipped by `lean`; or lying, `h` long
+    // along v from its foot, `t` thick
+    let stone = |m: &mut MeshData, x: f64, z: f64, yaw: f64, w: f64, t: f64, h: f64, lean: f64, lying: bool, col: [f32; 3]| {
+        let g = ground(st.x + x, st.z + z);
+        let (cy, sy) = (yaw.cos(), yaw.sin());
+        let put = |u: f64, y: f64, v: f64| -> [f32; 3] { [(x + u * cy - v * sy) as f32, (g + y) as f32, (z + u * sy + v * cy) as f32] };
+        let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+        let (bot, top): (Vec<[f32; 3]>, Vec<[f32; 3]>) = if lying {
+            (
+                corners.iter().map(|&(a, b)| put(a * w, -0.1, (b + 1.0) * 0.5 * h)).collect(),
+                corners.iter().map(|&(a, b)| put(a * w * 0.85, 2.0 * t, (0.05 + (b + 1.0) * 0.45) * h)).collect(),
+            )
+        } else {
+            (
+                corners.iter().map(|&(a, b)| put(a * w, -0.5, b * t)).collect(),
+                corners.iter().map(|&(a, b)| put(a * w * 0.78, h, b * t * 0.85 + lean * (h + 0.5))).collect(),
+            )
+        };
+        let c = lin3(col);
+        let ct = lin3([col[0] * 1.06, col[1] * 1.06, col[2] * 1.02]);
+        m.face(top[0], top[3], top[2], top[1], ct);
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            let shade = [1.0f32, 0.9, 0.95, 0.85][i];
+            m.face(bot[j], bot[i], top[i], top[j], [c[0] * shade, c[1] * shade, c[2] * shade, 1.0]);
+        }
+    };
+    let n = StandingStones::COUNT;
+    for k in 0..n {
+        let a = k as f64 / n as f64 * std::f64::consts::TAU + (r.next() - 0.5) * 0.08;
+        let rad = StandingStones::RING + (r.next() - 0.5) * 0.8;
+        let (x, z) = (a.cos() * rad, a.sin() * rad);
+        // the stone faces the middle: its broad face across the ring's radius
+        let yaw = a + std::f64::consts::FRAC_PI_2;
+        let w = 0.55 + r.next() * 0.25;
+        let t = 0.3 + r.next() * 0.12;
+        let h = 2.4 + r.next() * 1.6;
+        let col = if r.next() < 0.25 { lichen } else { grey[(r.next() * 2.99) as usize] };
+        let fallen = k == 4 || k == 9;
+        let lean = if r.next() < 0.3 { 0.06 + r.next() * 0.12 } else { (r.next() - 0.5) * 0.04 };
+        stone(&mut m, x, z, yaw, w, t, h, lean, fallen, col);
+    }
+    // the flat stone in the middle
+    stone(&mut m, 0.0, -1.0, 0.4, 0.9, 0.25, 2.0, 0.0, true, grey[1]);
+    m.uvs = vec![[2.0, 0.0]; m.positions.len()];
+    m
 }

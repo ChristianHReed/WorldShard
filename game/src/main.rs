@@ -706,20 +706,38 @@ fn setup(
     let (mesh, aabb) = to_mesh(landmarks::outpost_mesh(&o));
     let ruin = commands.spawn((Anchor { x: o.x, y: 0.0, z: o.z }, Transform::default(), Visibility::default())).id();
     commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(mats.ground.clone()), aabb, ChildOf(ruin)));
+    let water = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        alpha_mode: AlphaMode::Blend,
+        double_sided: true,
+        cull_mode: None,
+        perceptual_roughness: 0.25,
+        reflectance: 0.3,
+        emissive: LinearRgba::rgb(0.04, 0.05, 0.06),
+        ..default()
+    });
     if let Some(tr) = &world.terraces {
         let (mesh, aabb) = to_mesh(landmarks::falls_mesh(&tr.falls, tr.start));
-        let water = materials.add(StandardMaterial {
-            base_color: Color::WHITE,
-            alpha_mode: AlphaMode::Blend,
-            double_sided: true,
-            cull_mode: None,
-            perceptual_roughness: 0.25,
-            reflectance: 0.3,
-            emissive: LinearRgba::rgb(0.04, 0.05, 0.06),
-            ..default()
-        });
         let falls = commands.spawn((Anchor { x: tr.start.0, y: 0.0, z: tr.start.1 }, Transform::default(), Visibility::default())).id();
-        commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(water), aabb, NotShadowCaster, ChildOf(falls)));
+        commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(water.clone()), aabb, NotShadowCaster, ChildOf(falls)));
+    }
+    // the waterfall off the Southwest's plateau edge
+    if let Some(pf) = &world.plateau_fall {
+        let (mesh, aabb) = to_mesh(landmarks::falls_mesh(std::slice::from_ref(&pf.fall), pf.fall.lip));
+        let falls = commands.spawn((Anchor { x: pf.fall.lip.0, y: 0.0, z: pf.fall.lip.1 }, Transform::default(), Visibility::default())).id();
+        commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(water.clone()), aabb, NotShadowCaster, ChildOf(falls)));
+    }
+    // the Windcut Arch's crown (the ground makes its feet)
+    if let Some(arch) = &world.natural_arch {
+        let (mesh, aabb) = to_mesh(landmarks::arch_mesh(arch, (arch.x, arch.z)));
+        let a = commands.spawn((Anchor { x: arch.x, y: 0.0, z: arch.z }, Transform::default(), Visibility::default())).id();
+        commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(mats.ground.clone()), aabb, ChildOf(a)));
+    }
+    // the ring of standing stones below the Three Sisters
+    if let Some(st) = &world.standing_stones {
+        let (mesh, aabb) = to_mesh(landmarks::stones_mesh(st, &|x, z| world.height(x, z)));
+        let ring = commands.spawn((Anchor { x: st.x, y: 0.0, z: st.z }, Transform::default(), Visibility::default())).id();
+        commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(mats.ground.clone()), aabb, ChildOf(ring)));
     }
 
     // ---- the player: resume the save, or start in the Southwest grasslands ----

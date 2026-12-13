@@ -171,7 +171,153 @@ impl PlateauEdge {
         let across = side - wobble;
         let face = sm(-self.cliff_width * 0.5, self.cliff_width * 0.5, across);
         let bench = 1.0 - sm(self.reach, self.reach + self.cliff_width * 8.0, across);
-        h - self.drop.max(0.0) * face * bench * end_fade
+        let lowered = h - self.drop.max(0.0) * face * bench * end_fade;
+        // the bench never sinks below the sea: it keeps a little of the land's
+        // own rise and fall above a floor of FLOOR metres
+        const FLOOR: f64 = 24.0;
+        if lowered < FLOOR && h > FLOOR {
+            lowered.max(FLOOR + (h - FLOOR) * 0.12)
+        } else {
+            lowered
+        }
+    }
+}
+
+/// A broad, shallow hollow in the grasslands that holds a seasonal lake in its
+/// lowest part and a dense flower meadow round it (first pass: the lake is
+/// always there).
+pub struct SeasonalBasin {
+    pub x: f64,
+    pub z: f64,
+    /// Radius of the hollow.
+    pub r: f64,
+    /// How far its middle sits below the land round it.
+    pub depth: f64,
+    /// Ground height at its rim (the land it is pressed into).
+    pub rim: f64,
+    pub seed: f64,
+}
+
+impl SeasonalBasin {
+    /// Share of the radius the lake covers.
+    const LAKE: f64 = 0.36;
+
+    fn edge(&self, n: &Noise, wx: f64, wz: f64) -> f64 {
+        let a = (wz - self.z).atan2(wx - self.x);
+        self.r * (1.0 + 0.12 * n.n2(a.cos() * 1.6 + self.seed, a.sin() * 1.6 - self.seed))
+    }
+
+    pub fn level(&self) -> f64 {
+        self.rim - self.depth * 0.72
+    }
+
+    /// Presses the hollow into the land: a gentle dish, deepest in the middle.
+    pub fn shape(&self, n: &Noise, wx: f64, wz: f64, h: f64) -> f64 {
+        let d = (wx - self.x).hypot(wz - self.z);
+        let e = self.edge(n, wx, wz);
+        if d > e * 1.25 {
+            return h;
+        }
+        let dish = self.rim - self.depth * (1.0 - (d / e).min(1.0).powi(2));
+        let h = lerp(h, dish.min(h), sm(e * 1.25, e * 0.85, d));
+        let lake = e * Self::LAKE;
+        if d < lake {
+            h.min(self.level() - 0.4 - 2.2 * (1.0 - (d / lake).powi(2)))
+        } else {
+            h
+        }
+    }
+
+    pub fn water(&self, n: &Noise, wx: f64, wz: f64) -> Option<f64> {
+        ((wx - self.x).hypot(wz - self.z) < self.edge(n, wx, wz) * Self::LAKE).then(|| self.level())
+    }
+
+    /// The flower meadow round the lake (0–1): densest in a ring inside the rim.
+    pub fn bloom(&self, n: &Noise, wx: f64, wz: f64) -> f64 {
+        let d = (wx - self.x).hypot(wz - self.z);
+        let e = self.edge(n, wx, wz);
+        sm(e * Self::LAKE, e * (Self::LAKE + 0.08), d) * (1.0 - sm(e * 0.95, e * 1.2, d))
+    }
+}
+
+/// A ring of standing stones (built at human size: they are not scaled with
+/// the half-size world).
+pub struct StandingStones {
+    pub x: f64,
+    pub z: f64,
+    pub seed: f64,
+}
+
+impl StandingStones {
+    /// Radius of the ring, metres.
+    pub const RING: f64 = 14.0;
+    pub const COUNT: usize = 13;
+}
+
+/// A waterfall pouring off the plateau edge: a spring pool on top behind the
+/// lip, the fall, and a plunge pool at the foot of the scarp.
+pub struct PlateauFall {
+    pub fall: Fall,
+    /// The spring pool above (middle and radius) and the plunge pool below.
+    pub upper: (f64, f64, f64),
+    pub lower: (f64, f64, f64),
+    /// How far the gorge runs out from the lip to the foot of the scarp.
+    pub gorge: f64,
+}
+
+impl PlateauFall {
+    /// Cuts the gorge below the lip (so the water falls clear), the two pools
+    /// and the notch the water runs through.
+    pub fn shape(&self, n: &Noise, wx: f64, wz: f64, h: f64) -> f64 {
+        let mut h = h;
+        let f = &self.fall;
+        // the gorge: in front of the lip, down to the plunge pool's shore
+        let (a, b) = ((wx - f.lip.0) * f.dir.0 + (wz - f.lip.1) * f.dir.1, (wx - f.lip.0) * -f.dir.1 + (wz - f.lip.1) * f.dir.0);
+        if a > -2.0 && a < self.gorge + 40.0 {
+            let half = f.width * 1.3 + a * 0.18 + 6.0 * n.n2(a / 40.0 + 3.0, 1.7);
+            let wall = sm(half + 8.0, half, b.abs());
+            let into = sm(-2.0, 3.0, a) * (1.0 - sm(self.gorge, self.gorge + 40.0, a));
+            h = lerp(h, h.min(f.bottom + 0.3), wall * into);
+        }
+        for (k, &(px, pz, r)) in [self.upper, self.lower].iter().enumerate() {
+            let d = (wx - px).hypot(wz - pz) * (1.0 + 0.1 * n.n2((wx - px) / r * 1.3 + k as f64 * 5.0, (wz - pz) / r * 1.3));
+            if d < r * 1.6 {
+                let level = if k == 0 { f.top } else { f.bottom };
+                // ground above the water eases down to a shore just above it, then the pool's bed
+                h = lerp(h, h.min(level + 0.3), sm(r * 1.6, r * 1.05, d));
+                if d < r {
+                    h = h.min(level - 0.6 - 3.5 * (1.0 - (d / r).powi(2)));
+                }
+            }
+        }
+        // the notch at the lip: the water runs from the spring pool to the edge
+        let (ux, uz) = (self.upper.0, self.upper.1);
+        let (ax, az) = (wx - ux, wz - uz);
+        let (dx, dz) = (f.lip.0 - ux, f.lip.1 - uz);
+        let l2 = dx * dx + dz * dz;
+        let t = ((ax * dx + az * dz) / l2).clamp(0.0, 1.0);
+        let off = (ax - dx * t).hypot(az - dz * t);
+        if off < f.width {
+            h = h.min(lerp(h, f.top - 0.4, sm(f.width, f.width * 0.5, off)));
+        }
+        h
+    }
+
+    pub fn water(&self, wx: f64, wz: f64) -> Option<f64> {
+        let f = &self.fall;
+        if (wx - self.upper.0).hypot(wz - self.upper.1) < self.upper.2 {
+            return Some(f.top);
+        }
+        if (wx - self.lower.0).hypot(wz - self.lower.1) < self.lower.2 {
+            return Some(f.bottom);
+        }
+        // the short run from the spring pool to the lip
+        let (ux, uz) = (self.upper.0, self.upper.1);
+        let (dx, dz) = (f.lip.0 - ux, f.lip.1 - uz);
+        let l2 = dx * dx + dz * dz;
+        let t = (((wx - ux) * dx + (wz - uz) * dz) / l2).clamp(0.0, 1.0);
+        let off = (wx - ux - dx * t).hypot(wz - uz - dz * t);
+        (off < f.width * 0.5 && t < 0.98).then_some(f.top)
     }
 }
 

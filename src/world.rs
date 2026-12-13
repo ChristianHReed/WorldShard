@@ -12,7 +12,7 @@
 
 use crate::city::Lot;
 use crate::worldgen::borders::BridgeSite;
-use crate::worldgen::features::{DryCreek, Fall, NaturalArch, Needle, Oasis, Outpost, PlateauEdge, RockDome, SinkholeOasis, TerraceLake, Terraces};
+use crate::worldgen::features::{DryCreek, Fall, NaturalArch, Needle, Oasis, Outpost, PlateauEdge, PlateauFall, RockDome, SeasonalBasin, SinkholeOasis, StandingStones, TerraceLake, Terraces};
 use crate::worldgen::terrain as full;
 pub use crate::worldgen::terrain::{Sample, ShadowPeak};
 
@@ -65,6 +65,10 @@ pub struct Terrain {
     pub plateau_edge: Option<PlateauEdge>,
     pub sinkhole_oases: Vec<SinkholeOasis>,
     pub natural_arch: Option<NaturalArch>,
+    pub plateau_fall: Option<PlateauFall>,
+    pub seasonal_basin: Option<SeasonalBasin>,
+    /// (built at human size: only its place is scaled)
+    pub standing_stones: Option<StandingStones>,
 }
 
 impl Default for Terrain {
@@ -134,6 +138,14 @@ impl Terrain {
             base: a.base * S,
             seed: a.seed,
         });
+        let plateau_fall = full.plateau_fall.as_ref().map(|pf| PlateauFall {
+            fall: Fall { lip: p(pf.fall.lip), dir: pf.fall.dir, width: pf.fall.width * S, top: pf.fall.top * S, bottom: pf.fall.bottom * S },
+            upper: (pf.upper.0 * S, pf.upper.1 * S, pf.upper.2 * S),
+            lower: (pf.lower.0 * S, pf.lower.1 * S, pf.lower.2 * S),
+            gorge: pf.gorge * S,
+        });
+        let seasonal_basin = full.seasonal_basin.as_ref().map(|b| SeasonalBasin { x: b.x * S, z: b.z * S, r: b.r * S, depth: b.depth * S, rim: b.rim * S, seed: b.seed });
+        let standing_stones = full.standing_stones.as_ref().map(|st| StandingStones { x: st.x * S, z: st.z * S, seed: st.seed });
         let farm_y = full.height(crate::models::farm::AT.0 / S, crate::models::farm::AT.1 / S) * S;
         Terrain {
             everest: p(full.everest),
@@ -150,6 +162,9 @@ impl Terrain {
             plateau_edge,
             sinkhole_oases,
             natural_arch,
+            plateau_fall,
+            seasonal_basin,
+            standing_stones,
             full,
         }
     }
@@ -297,5 +312,91 @@ mod tests {
         // the island is about 1,560 km across
         assert!((LAND_R - full::LAND_R / 2.0).abs() < 1.0);
         assert!(t.place_name(0.0, CLOUD_R * 0.6).0 == "Rim Sea");
+    }
+}
+
+#[cfg(test)]
+mod southwest_tests {
+    use super::*;
+
+    #[test]
+    fn the_flower_basin_holds_a_lake_in_a_meadow() {
+        let t = Terrain::new();
+        let b = t.seasonal_basin.as_ref().expect("the basin is placed");
+        let mid = t.sample(b.x, b.z);
+        assert!(mid.water.is_some() && mid.h < mid.water.unwrap(), "a lake in the middle");
+        let ring = t.sample(b.x + b.r * 0.6, b.z);
+        assert!(ring.water.is_none() && ring.bloom > 0.5, "flowers round it: bloom {}", ring.bloom);
+        let out = t.height(b.x + b.r * 2.0, b.z);
+        assert!(mid.h < out - 3.0, "a hollow: middle {:.1} m, outside {:.1} m", mid.h, out);
+        println!("basin at ({:.0}, {:.0}) r {:.0} m, lake {:.1} m, middle {:.1} m, rim {:.1} m", b.x, b.z, b.r, mid.water.unwrap(), mid.h, out);
+    }
+
+    #[test]
+    fn plateau_fall_drops_clear_into_its_pool() {
+        let t = Terrain::new();
+        let pf = t.plateau_fall.as_ref().expect("the fall is placed");
+        let f = &pf.fall;
+        let at = |a: f64| (f.lip.0 + f.dir.0 * a, f.lip.1 + f.dir.1 * a);
+        let up = t.sample(pf.upper.0, pf.upper.1);
+        assert_eq!(up.water, Some(f.top), "the spring pool");
+        let low = t.sample(pf.lower.0, pf.lower.1);
+        assert_eq!(low.water, Some(f.bottom), "the plunge pool");
+        assert!(f.top - f.bottom > 50.0, "a tall fall: {:.1} m", f.top - f.bottom);
+        // the ground just behind the lip is at the top, and just in front of it far below (the water falls clear)
+        let (bx, bz) = at(-3.0);
+        assert!((t.height(bx, bz) - f.top).abs() < 3.0, "lip at {:.1}, top {:.1}", t.height(bx, bz), f.top);
+        for a in [4.0, 10.0, 20.0] {
+            let (x, z) = at(a);
+            assert!(t.height(x, z) < f.bottom + 1.0, "{a} m out the ground is {:.1}, the pool {:.1}", t.height(x, z), f.bottom);
+        }
+        println!("fall: lip ({:.0}, {:.0}), top {:.1} m, bottom {:.1} m", f.lip.0, f.lip.1, f.top, f.bottom);
+    }
+
+    #[test]
+    fn the_standing_stones_stand_on_even_ground() {
+        let t = Terrain::new();
+        let st = t.standing_stones.as_ref().expect("the stones are placed");
+        let h0 = t.height(st.x, st.z);
+        for k in 0..8 {
+            let a = k as f64 / 8.0 * std::f64::consts::TAU;
+            let h = t.height(st.x + a.cos() * 16.0, st.z + a.sin() * 16.0);
+            assert!((h - h0).abs() < 3.0, "uneven: {:.1} vs {:.1}", h, h0);
+        }
+        let m = crate::landmarks::stones_mesh(st, &|x, z| t.height(x, z));
+        assert!(m.indices.len() / 3 > 100 && m.indices.len() / 3 < 1000, "{}", m.indices.len() / 3);
+        assert!(t.sample(st.x, st.z).water.is_none());
+        let ps = crate::places::places(&t);
+        for name in ["The Flower Basin", "The Standing Stones", "Plateau Fall"] {
+            assert!(ps.iter().any(|p| p.name == name), "{name} on the map");
+        }
+        println!("stones at ({:.0}, {:.0}), ground {:.1} m", st.x, st.z, h0);
+    }
+}
+#[cfg(test)]
+mod view_spots {
+    /// Prints the views the smoke test uses for the new Southwest places (full-size metres, as it takes them).
+    #[test]
+    #[ignore]
+    fn southwest_views() {
+        let t = super::Terrain::new();
+        let pf = t.plateau_fall.as_ref().unwrap();
+        let f = &pf.fall;
+        // on the bench below, looking back up at the fall
+        let (x, z) = (f.lip.0 + f.dir.0 * 140.0, f.lip.1 + f.dir.1 * 140.0);
+        let yaw = (-f.dir.0).atan2(f.dir.1);
+        println!("fall: x {:.0} z {:.0} y {:.0} yaw {:.3}", x * 2.0, z * 2.0, (t.height(x, z) + 6.0) * 2.0, yaw);
+        let b = t.seasonal_basin.as_ref().unwrap();
+        let (x, z) = (b.x + b.r * 1.15, b.z + b.r * 0.2);
+        let yaw = (b.x - x).atan2(-(b.z - z));
+        println!("basin: x {:.0} z {:.0} y {:.0} yaw {:.3}", x * 2.0, z * 2.0, (t.height(x, z) + 9.0) * 2.0, yaw);
+        let st = t.standing_stones.as_ref().unwrap();
+        let (x, z) = (st.x + 30.0, st.z + 22.0);
+        let yaw = (st.x - x).atan2(-(st.z - z));
+        println!("stones: x {:.0} z {:.0} y {:.0} yaw {:.3}", x * 2.0, z * 2.0, (t.height(x, z) + 4.0) * 2.0, yaw);
+        let a = t.natural_arch.as_ref().unwrap();
+        let (x, z) = (a.x - a.axis.1 * 9_000.0, a.z + a.axis.0 * 9_000.0);
+        let yaw = (a.x - x).atan2(-(a.z - z));
+        println!("arch: x {:.0} z {:.0} y {:.0} yaw {:.3}", x * 2.0, z * 2.0, (t.height(x, z) + 300.0) * 2.0, yaw);
     }
 }
