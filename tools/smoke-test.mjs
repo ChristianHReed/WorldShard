@@ -262,6 +262,12 @@ try {
     ["28-oasis", { x: 1182661, z: -251187, yaw: -1.571, pitch: -0.08, hours: 11 }, ["Northeast"], ["Southwest", "Northwest"]],
     ["29-south-stream", { x: 21247, z: 951890, fly: 1, y: 808, yaw: -3.022, pitch: -0.15, hours: 13 }],
     ["30-south-clearing", { x: -126106, z: 897290, yaw: 0.0, pitch: 0.0, hours: 14 }],
+    // the Southwest's landforms (src/worldgen/features.rs): the waterfall off the scarp from the bench below, the
+    // Flower Basin's lake and meadow, the standing stones below the Three Sisters; and the Windcut Arch
+    ["30b-plateau-fall", { x: -905949, z: 523050, yaw: 1.047, pitch: 0.22, hours: 11 }, ["Southwest"]],
+    ["30c-flower-basin", { x: -1234444, z: 550251, fly: 1, y: 128, yaw: -1.399, pitch: -0.08, hours: 10 }, ["Southwest"]],
+    ["30d-standing-stones", { x: -867284, z: 590228, yaw: -0.938, pitch: -0.02, hours: 16 }, ["Southwest"]],
+    ["30e-windcut-arch", { x: 1096739, z: -761521, fly: 1, y: 2138, yaw: 0.663, pitch: 0.05, hours: 15 }],
     ["31-southwest-lake", { x: -1077707, z: 369851, yaw: 1.571, pitch: -0.08, hours: 16 }, ["Southwest"], ["Northeast"]],
     ["32-southeast-valley-fields", { x: 643759, z: 493973, fly: 1, y: 200, yaw: 1.941, pitch: -0.15, hours: 10 }],
     ["33-terrace-lakes-falls", { x: -534510, z: -731526, fly: 1, y: 177, yaw: 0.896, pitch: 0.05, hours: 12 }],

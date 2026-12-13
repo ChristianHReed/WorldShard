@@ -11,10 +11,10 @@ The code lives in the GitHub repo **ChristianHReed/WorldShard** (https://github.
 |---|---|
 | `src/worldgen/island.rs` | The design-map recipe: island shape, regions, colours. Seed 20261117. |
 | `src/worldgen/terrain.rs` | The generator's full-size world, sampled anywhere in metres: the two giant peaks and their range, each region's landforms, the border ranges, rivers and canyon, lava from St. Helens, lakes, fields, cliffs, sea stacks and beaches, and ground-level detail the map is too coarse to show. Also works out where the giants' shadows fall. |
-| `src/worldgen/features.rs` | Landforms and landmarks placed by design: the tablelands, the oases, the Needles, the Terrace Lakes and their waterfalls, and the ruined outpost's levelled ground. |
+| `src/worldgen/features.rs` | Landforms and landmarks placed by design: the tablelands, the oases and sinkhole oases, the Needles, the Terrace Lakes and their waterfalls, the Southwest's rock domes, scarp, Plateau Fall (spring pool, fall and plunge pool), dry creek, Flower Basin and standing stones, the Windcut Arch, and the ruined outpost's levelled ground. |
 | `src/worldgen/borders.rs` | The region borders: the Great Canyon (stepped walls, the slot at its middle, the natural wall at its seaward end), the three rivers (meanders, falling water levels, valleys) and where the bridge crosses. |
 | `src/city.rs` | The Bridge City's layout: houses in rows along the avenue, cross streets, squares, watchtowers and gate towers. |
-| `src/landmarks.rs` | Meshes for the ruined outpost and the Terrace Lakes' waterfalls. |
+| `src/landmarks.rs` | Meshes for the ruined outpost, the Windcut Arch's crown, the ring of standing stones, and the waterfalls (the Terrace Lakes' and Plateau Fall). |
 | `src/bridge.rs` | The bridge's meshes: deck, parapets, the great arch, piers and smaller arches, and the city's distant look. |
 | `src/lod.rs` | Level of detail: terrain chunks 256 m across near the camera, coarser further out, finer around the giant peaks. |
 | `src/meshgen.rs` | Mesh data: terrain chunks (with water and lava), where trees, plants and rocks go, grass, the Cloudwall, the sky dome. Also which models each region uses, for loading them by region. |

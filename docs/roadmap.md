@@ -61,6 +61,14 @@ The designer asked to scale the whole world down by half. Answers:
 - **A small medieval farm in the Southeast:** farmhouse and barn, a fenced wheat field, meadow, garden and melons, haystacks, a cart, a well and a track.
 - **Order:** the map first, then the assets.
 
+## Decisions (2026-12-13): landforms, terrain diffusion and the world builder
+New design docs (in the WorldShard project, `world-design/`): `landform-improvements.md`, `region-inspiration-mapping.md`, `terrain-diffusion.md`, `world-building-engine.md`.
+- **Order:** finish the Southwest's landforms (the Flower Basin and the Standing Stones; done in #28), then the Terrain Diffusion base, then the world builder. The rest of the landform doc's regions come after.
+- **Region-wide noise (landform doc section 2A):** skipped, because the diffusion base replaces the noise it would change. The old noise stays as the fallback when the heightmap file is missing.
+- **Terrain Diffusion:** the heightmap is made once by a GitHub job (no graphics card there, so coarser and slower); the game keeps a coarse copy for the big shapes and the current fine detail on top. Every hand-made landmark stays.
+- **Delivery:** one region per pull request, each merged when its test build passes.
+- **Plateau Fall:** the scarp's lower side used to sink below the sea and flood (about 50 m deep); it now stops above the sea, so the fall is about 55 m high (it was a 120 m cliff into water).
+
 ## Phases
 | # | Phase | Playable at the end |
 |---|---|---|

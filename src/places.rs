@@ -50,7 +50,17 @@ pub fn places(t: &Terrain) -> Vec<Place> {
     if let Some(dm) = t.rock_domes.get(3) {
         out.push(Place { name: "Lone Sentinel".into(), sub: "A lone sandstone dome on the open plain".into(), x: dm.x, z: dm.z });
     }
-    if let Some(edge) = &t.plateau_edge {
+    if let Some(pf) = &t.plateau_fall {
+        // on the plateau beside the spring pool, looking over the lip
+        let f = &pf.fall;
+        let (sx, sz) = (-f.dir.1, f.dir.0);
+        out.push(Place {
+            name: "Plateau Fall".into(),
+            sub: "A waterfall off the grassland scarp".into(),
+            x: f.lip.0 - f.dir.0 * 30.0 + sx * 40.0,
+            z: f.lip.1 - f.dir.1 * 30.0 + sz * 40.0,
+        });
+    } else if let Some(edge) = &t.plateau_edge {
         let lip = ((edge.start.0 + edge.end.0) * 0.5, (edge.start.1 + edge.end.1) * 0.5);
         out.push(Place {
             name: "Plateau Fall".into(),
@@ -58,6 +68,12 @@ pub fn places(t: &Terrain) -> Vec<Place> {
             x: lip.0 - edge.downhill.0 * 160.0,
             z: lip.1 - edge.downhill.1 * 160.0,
         });
+    }
+    if let Some(b) = &t.seasonal_basin {
+        out.push(Place { name: "The Flower Basin".into(), sub: "A seasonal lake in a meadow of wild flowers".into(), x: b.x + b.r * 0.6, z: b.z });
+    }
+    if let Some(st) = &t.standing_stones {
+        out.push(Place { name: "The Standing Stones".into(), sub: "An old ring of stones below the Three Sisters".into(), x: st.x + 30.0, z: st.z + 10.0 });
     }
     if let Some(creek) = t.dry_creeks.first() {
         if let Some(&(x, z)) = creek.points.get(creek.points.len() / 2) {
@@ -140,7 +156,7 @@ mod tests {
     fn every_region_has_a_place_on_dry_land() {
         let t = Terrain::new();
         let ps = places(&t);
-        assert_eq!(ps.len(), 1 + REGIONS.len() + 14, "{:?}", ps.iter().map(|p| &p.name).collect::<Vec<_>>());
+        assert_eq!(ps.len(), 1 + REGIONS.len() + 16, "{:?}", ps.iter().map(|p| &p.name).collect::<Vec<_>>());
         let sisters = ps.iter().find(|p| p.name == "The Three Sisters").unwrap();
         let sentinel = ps.iter().find(|p| p.name == "Lone Sentinel").unwrap();
         let fall = ps.iter().find(|p| p.name == "Plateau Fall").unwrap();
@@ -150,9 +166,11 @@ mod tests {
         assert!(ps.iter().any(|p| p.name == "Badlands Sinkhole"));
         assert_eq!((sisters.x, sisters.z), (t.rock_domes[0].x, t.rock_domes[0].z));
         assert_eq!((sentinel.x, sentinel.z), (t.rock_domes[3].x, t.rock_domes[3].z));
-        let edge = t.plateau_edge.as_ref().unwrap();
-        let lip = ((edge.start.0 + edge.end.0) * 0.5, (edge.start.1 + edge.end.1) * 0.5);
-        assert_eq!((fall.x, fall.z), (lip.0 - edge.downhill.0 * 160.0, lip.1 - edge.downhill.1 * 160.0));
+        // beside the spring pool above the lip, on dry ground
+        let f = &t.plateau_fall.as_ref().unwrap().fall;
+        assert!((fall.x - f.lip.0).hypot(fall.z - f.lip.1) < 80.0);
+        let s = t.sample(fall.x, fall.z);
+        assert!(s.water.is_none() && s.h > f.top - 3.0, "{:.1} vs top {:.1}", s.h, f.top);
         assert_eq!((creek.x, creek.z), t.dry_creeks[0].points[t.dry_creeks[0].points.len() / 2]);
         assert_eq!((arch.x, arch.z), (t.natural_arch.as_ref().unwrap().x, t.natural_arch.as_ref().unwrap().z));
         for p in &ps[1..1 + REGIONS.len()] {
