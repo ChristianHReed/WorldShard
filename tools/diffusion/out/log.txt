@@ -7,6 +7,6 @@ Download from https://geodata.ucdavis.edu/climate/worldclim/2_1/base/wc2.1_10m_b
 Extracting...
 Done.
 Synthetic map stats cache hit.
-model ready in 21 s (seed 20261213)
-rows 128/3360: band in 0 s, about 0 min left
-stopping here (progress saved)
+model ready in 11 s (seed 20261213)
+test band: 128 x 2464 latent pixels in 1216 s, elevation -2024..4979 m
+the whole island: 19 bands like it, about 6.4 h
