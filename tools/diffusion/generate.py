@@ -11,7 +11,10 @@ Output, in <dir>:
   base.png    a shaded preview
   progress.npz while unfinished: the rows done so far (a rerun carries on from there)
 
-Usage: python tools/diffusion/generate.py <dir> [--hours 5.2] [--snr 1.0] [--seed 20261213] [--test]
+Usage:
+  python tools/diffusion/generate.py <dir> [--part K --parts N] [--hours 5.2] [--snr 1.0] [--seed 20261213] [--test]
+  python tools/diffusion/generate.py <dir> --merge N      (puts the N parts' part-K.npz together into base.*)
+A part makes every N-th share of the island's bands (in one block of rows), so N runners can share the work.
 """
 
 import argparse
@@ -20,9 +23,6 @@ import os
 import time
 
 import numpy as np
-import torch
-
-from terrain_diffusion.inference.world_pipeline import WorldPipeline
 
 MODEL = "xandergos/terrain-diffusion-90m"
 PADDING = 64  # conditioning cells of edge padding round the map (as the project's tiff_export does)
@@ -33,6 +33,8 @@ BAND = 128  # latent rows made at a time
 
 def lowfreq_elevation(world, i1, j1, i2, j2):
     """The model's low-frequency elevation (metres) over latent rows i1..i2, columns j1..j2."""
+    import torch
+
     lat = world.latents[:, i1:i2, j1:j2]
     if not torch.is_tensor(lat):
         lat = torch.as_tensor(np.asarray(lat))
@@ -61,15 +63,33 @@ def main():
     ap.add_argument("--snr", type=float, default=1.0, help="how closely the ground follows the island's map")
     ap.add_argument("--seed", type=int, default=20261213)
     ap.add_argument("--test", action="store_true", help="time one band and stop")
+    ap.add_argument("--part", type=int, default=0)
+    ap.add_argument("--parts", type=int, default=1)
+    ap.add_argument("--merge", type=int, default=0, help="put this many parts together and stop")
     a = ap.parse_args()
     start = time.time()
-    torch.set_num_threads(os.cpu_count() or 4)
 
     meta = json.load(open(os.path.join(a.dir, "cond.json")))
     n = meta["cells"]
     cond = np.fromfile(os.path.join(a.dir, "cond.f32"), dtype="<f4").reshape(n, n)
     print(f"conditioning {n}x{n} cells of {meta['cell_m']} m, heights {cond.min():.0f}..{cond.max():.0f} m", flush=True)
+    size = n * LATENT_PER_CELL
+    if a.merge:
+        elev = np.full((size, size), -1000.0, np.float32)
+        for k in range(a.merge):
+            p = np.load(os.path.join(a.dir, f"part-{k}.npz"))
+            r0, r1 = int(p["r0"]), int(p["r1"])
+            if int(p["done"]) < r1:
+                raise SystemExit(f"part {k} is not finished ({int(p['done'])} of rows {r0}..{r1})")
+            elev[r0:r1] = p["elev"]
+        finish(a, meta, elev, start)
+        return
 
+    # (the model is needed only to generate, not to put parts together)
+    import torch
+    from terrain_diffusion.inference.world_pipeline import WorldPipeline
+
+    torch.set_num_threads(os.cpu_count() or 4)
     world = WorldPipeline.from_pretrained(MODEL, seed=a.seed, torch_compile=False, caching_strategy="direct", cache_limit=2 * 1024**3)
     world.to("cpu")
     world.set_cond_snr([a.snr, 0.2, 1.0, 0.2, 1.0])
@@ -78,7 +98,6 @@ def main():
     world.set_custom_conditioning_import(0, padded, 0, 0, default_value=-1000.0)
     print(f"model ready in {time.time() - start:.0f} s (seed {world.seed})", flush=True)
 
-    size = n * LATENT_PER_CELL
     i0 = j0 = PADDING * LATENT_PER_CELL
     if a.test:
         # time one band of rows across the middle of the island, and stop
@@ -100,39 +119,49 @@ def main():
         except Exception as ex:
             print(f"no preview: {ex}")
         return
-    prog = os.path.join(a.dir, "progress.npz")
+    # the bands with land, shared out in blocks of rows between the parts
+    land = [r for r in range(0, size, BAND) if (cond[r // LATENT_PER_CELL : (r + BAND - 1) // LATENT_PER_CELL + 1] > -300).any()]
+    share = [land[k * len(land) // a.parts : (k + 1) * len(land) // a.parts] for k in range(a.parts)]
+    mine = share[a.part]
+    r0, r1 = (mine[0], min(size, mine[-1] + BAND)) if mine else (0, 0)
+    prog = os.path.join(a.dir, f"part-{a.part}.npz")
     if os.path.exists(prog):
         p = np.load(prog)
         elev, done = p["elev"], int(p["done"])
-        print(f"carrying on from row {done} of {size}", flush=True)
+        print(f"part {a.part}: carrying on from row {done} of {r0}..{r1}", flush=True)
     else:
-        elev, done = np.zeros((size, size), np.float32), 0
+        elev, done = np.full((r1 - r0, size), -1000.0, np.float32), r0
+        print(f"part {a.part} of {a.parts}: rows {r0}..{r1} ({len(mine)} bands)", flush=True)
 
     with world:
-        while done < size:
+        while done < r1:
             t0 = time.time()
-            rows = min(BAND, size - done)
+            rows = min(BAND, r1 - done)
             # only the columns where the island's map has land or near-shore sea (the rest stays sea)
             cells = cond[done // LATENT_PER_CELL : (done + rows - 1) // LATENT_PER_CELL + 1]
             cols = np.where((cells > -300).any(axis=0))[0]
             if len(cols):
                 c0 = max(0, cols[0] - 1) * LATENT_PER_CELL
                 c1 = min(n, cols[-1] + 2) * LATENT_PER_CELL
-                elev[done : done + rows, c0:c1] = lowfreq_elevation(world, i0 + done, j0 + c0, i0 + done + rows, j0 + c1)
-                outside = np.ones(size, bool)
-                outside[c0:c1] = False
-                elev[done : done + rows, outside] = -1000.0
-            else:
-                elev[done : done + rows] = -1000.0
+                elev[done - r0 : done - r0 + rows, c0:c1] = lowfreq_elevation(world, i0 + done, j0 + c0, i0 + done + rows, j0 + c1)
             done += rows
             took = time.time() - t0
-            left = (size - done) / BAND * took
-            print(f"rows {done}/{size}: band in {took:.0f} s, about {left / 60:.0f} min left", flush=True)
-            np.savez_compressed(prog, elev=elev, done=done)
-            if a.test or time.time() - start > a.hours * 3600:
+            left = (r1 - done) / BAND * took
+            print(f"part {a.part}: rows {done}/{r1}: band in {took:.0f} s, about {left / 60:.0f} min left", flush=True)
+            np.savez_compressed(prog, elev=elev, done=done, r0=r0, r1=r1)
+            if time.time() - start > a.hours * 3600:
                 print("stopping here (progress saved)", flush=True)
                 return
+    print(f"part {a.part} finished in {(time.time() - start) / 60:.0f} min", flush=True)
+    if a.parts == 1:
+        full = np.full((size, size), -1000.0, np.float32)
+        full[r0:r1] = elev
+        finish(a, meta, full, start)
 
+
+def finish(a, meta, elev, start):
+    n = meta["cells"]
+    size = n * LATENT_PER_CELL
     mpp = meta["cell_m"] / LATENT_PER_CELL
     np.clip(elev, -32768, 32767).astype("<i2").tofile(os.path.join(a.dir, "base.i16"))
     json.dump(
@@ -157,7 +186,6 @@ def main():
         Image.fromarray(shade(elev, mpp)).save(os.path.join(a.dir, "base.png"))
     except Exception as e:  # the preview is a nicety
         print(f"no preview: {e}")
-    os.remove(prog)
     print(f"done: {size}x{size} at {mpp:.0f} m a pixel, {elev.min():.0f}..{elev.max():.0f} m, in {(time.time() - start) / 60:.0f} min", flush=True)
 
 
