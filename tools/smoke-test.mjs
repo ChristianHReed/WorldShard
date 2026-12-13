@@ -297,6 +297,15 @@ try {
           return a === b && Number(f) >= f0 + 3;
         }, { timeout: 300000, polling: 1000 }, f0).catch(() => note(`${name}: plants still coming after ${Math.round((Date.now() - t0) / 1000)} s`));
         plants = `, plants ${await page.evaluate(() => window.wsPlants || "")} after ${Math.round((Date.now() - t0) / 1000)} s more`;
+        // and every terrain chunk built, with none of the old ones left (wsChunks: "have/want built, n in view,
+        // kept"). After a long jump the coarse land from the last place stays up until all the land replacing it
+        // is built; it covers the farm's levelled ground (the first farm pictures showed only that).
+        const t1 = Date.now();
+        await page.waitForFunction(() => {
+          const m = /^(\d+)\/(\d+) built, \d+ in view, (\d+) kept/.exec(window.wsChunks || "");
+          return m && m[1] === m[2] && m[3] === m[2];
+        }, { timeout: 900000, polling: 2000 }).catch(() => note(`${name}: terrain still coming after ${Math.round((Date.now() - t1) / 1000)} s`));
+        plants += `, terrain ${await page.evaluate(() => window.wsChunks || "")} after ${Math.round((Date.now() - t1) / 1000)} s more`;
       }
       await page.screenshot({ path: `${out}/${name}.png` });
       const loaded = await page.evaluate(() => window.wsLoaded || "");
