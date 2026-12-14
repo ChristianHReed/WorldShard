@@ -10,7 +10,9 @@
 //!
 //! Their ground is Terrain Diffusion's detailed stage (one height every 90 m at a quarter size: `data/islands/`,
 //! made by `tools/islands/prepare.py` from the patches picked on the `islands-gen` branch), cut to each island's own
-//! outline and scaled to its own height. Their landmarks (Ember Isle's cone, the two lagoons, Frostholm's stacks) are
+//! outline and scaled to its own height. Frostholm, Hammerfall and Mistwood were made about two and a half times
+//! taller on 2026-12-13, after the quarter size left them low from the sea (Frostholm about 1.5 km in the game,
+//! Mistwood 1.4 km, Hammerfall's cliffs up to 600 m). Their landmarks (Ember Isle's cone, the two lagoons, Frostholm's stacks) are
 //! the game's own, on top.
 //!
 //! Everything here is in the generator's full-size metres, like the rest of `worldgen` (the game's world is a quarter
@@ -208,7 +210,8 @@ impl Isle {
         let coast = match self.kind {
             Kind::Frost => 0.12,
             Kind::Ember => 0.25,
-            Kind::Crater => 0.08,
+            // steep: Hammerfall's ring is cliffs, outside and in
+            Kind::Crater => 0.045,
             Kind::Atoll => 0.2,
             Kind::Mist => 0.14,
         } * self.r;
@@ -233,8 +236,13 @@ impl Isle {
                 // the gap to the sea
                 let d = (a - gap + std::f64::consts::PI).rem_euclid(TAU) - std::f64::consts::PI;
                 let cut = sm(0.12, 0.05, d.abs()) * sm(lr * self.r * 0.7, lr * self.r * 1.05, rho);
-                let crest = if self.kind == Kind::Crater { 600.0 * rel + 300.0 } else { self.top * rel + 30.0 };
-                let ground = shore(16.0) + land.min(ring) * crest;
+                let crest = if self.kind == Kind::Crater { 1_600.0 * rel + 800.0 } else { self.top * rel + 30.0 };
+                let edge = land.min(ring);
+                if self.kind == Kind::Crater {
+                    // the ring's faces are cliffs (bare rock), its top grass
+                    spot.steep = spot.steep.max(sm(0.03, 0.2, edge) * sm(0.97, 0.75, edge));
+                }
+                let ground = shore(16.0) + edge * crest;
                 let water = sm(0.0, coast * 0.5, -inner).max(cut).min(1.0);
                 if water > 0.3 && inside > 0.0 {
                     spot.lagoon = true;
@@ -277,11 +285,11 @@ impl Isles {
     pub fn new() -> Isles {
         // (the places, sizes and heights at a quarter size are a quarter of these)
         let list = vec![
-            Isle::new("Frostholm", "A cold, windswept island of bare rock and snow", Kind::Frost, (-97_996.0, -2_806_288.0), 40_000.0, 0, 2_400.0, 101, include_bytes!("../../data/islands/frostholm.bin")),
+            Isle::new("Frostholm", "A cold, windswept island of bare rock and snow", Kind::Frost, (-97_996.0, -2_806_288.0), 40_000.0, 0, 6_000.0, 101, include_bytes!("../../data/islands/frostholm.bin")),
             Isle::new("Ember Isle", "A young volcano with black sand beaches", Kind::Ember, (2_014_964.0, -1_259_088.0), 50_000.0, 1, 500.0, 202, include_bytes!("../../data/islands/ember-isle.bin")),
             Isle::new("Hammerfall", "A ring of cliffs round a flooded crater", Kind::Crater, (2_499_376.0, 812_096.0), 60_000.0, 2, 400.0, 303, include_bytes!("../../data/islands/hammerfall.bin")),
             Isle::new("Sunreef", "White sand round a warm lagoon", Kind::Atoll, (-496_632.0, 2_816_552.0), 30_000.0, 3, 100.0, 404, include_bytes!("../../data/islands/sunreef.bin")),
-            Isle::new("Mistwood", "A rain-soaked island of steep forest and inlets", Kind::Mist, (-2_283_796.0, -1_599_132.0), 70_000.0, 5, 2_200.0, 505, include_bytes!("../../data/islands/mistwood.bin")),
+            Isle::new("Mistwood", "A rain-soaked island of steep forest and inlets", Kind::Mist, (-2_283_796.0, -1_599_132.0), 70_000.0, 5, 5_600.0, 505, include_bytes!("../../data/islands/mistwood.bin")),
         ];
         Isles { list }
     }

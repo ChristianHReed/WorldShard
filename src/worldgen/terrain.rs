@@ -1371,10 +1371,12 @@ impl Terrain {
         let lush = sm(0.25, 0.75, n.fbm(wx / 6_000.0 - 3.0, wz / 6_000.0 + 8.0, 3) + 0.5);
         let c = match i.kind {
             IsleKind::Frost => {
-                let ground = mix([128.0, 132.0, 138.0], [104.0, 120.0, 92.0], (1.0 - sp.steep) * lush * 0.8);
-                let snow = sm(0.45, 0.7, sp.h / (i.top + 150.0)) * (1.0 - sp.steep * 0.6);
-                s.rock = (sp.steep * 1.2).max(0.35).min(1.0) as f32;
-                s.forest = (0.14 * (1.0 - snow) * (1.0 - sp.steep) * lush) as f32;
+                // mostly bare grey rock with a little moss low down, snowfields over the upper slopes
+                let low = sm(0.16, 0.05, sp.h / (i.top + 150.0));
+                let ground = mix([124.0, 128.0, 134.0], [104.0, 120.0, 92.0], (1.0 - sp.steep) * lush * low * 0.7);
+                let snow = sm(0.1, 0.24, sp.h / (i.top + 150.0) + 0.05 * n.fbm(wx / 1_800.0, wz / 1_800.0 + 21.0, 3)) * (1.0 - sp.steep * 0.6);
+                s.rock = (sp.steep * 1.2).max(0.6).min(1.0) as f32;
+                s.forest = (0.06 * (1.0 - snow) * (1.0 - sp.steep) * lush * low) as f32;
                 s.wet = 0.2;
                 mix(mix(ground, [236.0, 240.0, 244.0], snow), [118.0, 116.0, 112.0], beach)
             }
