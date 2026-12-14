@@ -2,20 +2,23 @@
 //! `?editor=1` in the page address. The page's editor panel (index.html) picks the 200 m tiles to edit on the map
 //! and the brush; this side flies the camera over the tiles, paints with the brush where the finger, Pencil or
 //! mouse presses (one finger or the left button paints while Paint is on; the left side of the screen still moves),
-//! undoes and redoes, playtests and saves a draft.
+//! undoes and redoes, playtests and saves a draft. Stage 6: water brushes (fill to the level where the stroke
+//! began, drain, stream) and things (place one, scatter many with a random turn and size, erase).
 //!
 //! The page tells the game what to do through `localStorage["worldshard-editor"]`, a line of `key=value` parts
-//! joined by `|`: `tiles=tx,tz;tx,tz`, `brush=raise|lower|smooth|flatten|paint`, `ground=k`, `size` (metres),
-//! `strength` (0 to 1), `paint=1|0`, and `cmd=name:n` (undo, redo, go, playtest, stop, save, discard; `n` counts up
-//! so the same command can be given again). The game answers in `window.wsEditor` (what it is doing) and keeps the
-//! draft in `localStorage["worldshard-editor-draft"]` (each tile's edits in base64: `tx,tz:…;tx,tz:…`).
+//! joined by `|`: `tiles=tx,tz;tx,tz`, `brush=raise|lower|smooth|flatten|paint|fill|drain|stream|place|scatter|
+//! erase`, `ground=k`, `model=m`, `size` (metres), `strength` (0 to 1), `paint=1|0`, and `cmd=name:n` (undo, redo,
+//! go, playtest, stop, save, discard, publish; `n` counts up so the same command can be given again). The game
+//! answers in `window.wsEditor` (what it is doing) and `window.wsEditorModels` (the things it can place), and hands
+//! the page its draft (each tile's edits in base64: `tx,tz:…;tx,tz:…`) to keep.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use bevy::prelude::*;
 
 use worldshard::meshgen;
-use worldshard::sculpt::{b64_decode, b64_encode, tile_name, Brush, ChunkEdit, GROUNDS};
+use worldshard::meshgen::{model, MODELS};
+use worldshard::sculpt::{b64_decode, b64_encode, tile_name, Brush, Snapshot, Thing, GROUNDS};
 use worldshard::voxground::{self, Dug, VKey, TILE};
 
 use crate::breaking::{self, Breakage};
@@ -35,7 +38,10 @@ pub struct Editor {
     config: String,
     cmd: String,
     pub tiles: HashSet<(i64, i64)>,
-    brush: Option<Brush>,
+    brush: Option<Tool>,
+    model: u16,
+    rng: u64,
+    models_sent: bool,
     ground: u8,
     size: f64,
     strength: f64,
@@ -45,15 +51,38 @@ pub struct Editor {
     pub pointer: Option<u64>,
     since_dab: f64,
     stroke_target: Option<f32>,
-    undo: Vec<HashMap<VKey, ChunkEdit>>,
-    redo: Vec<HashMap<VKey, ChunkEdit>>,
+    undo: Vec<Snapshot>,
+    redo: Vec<Snapshot>,
     /// playtesting: the ground and the number of edits (digs, breaks) as they were before
     playtest: Option<(Dug, usize)>,
     status: String,
     note: String,
 }
 
+/// What the brush does: a column brush (sculpt, paint, water) or things.
+#[derive(Clone, Copy, PartialEq)]
+enum Tool {
+    Column(Brush),
+    /// one thing where the stroke begins
+    Place,
+    /// things sprayed round the brush while it is held
+    Scatter,
+    /// things taken away under the brush
+    Erase,
+}
+
 impl Editor {
+    fn random(&mut self) -> f64 {
+        // (xorshift)
+        if self.rng == 0 {
+            self.rng = 0x9E37_79B9_7F4A_7C15 ^ (crate::now_ms() as u64);
+        }
+        self.rng ^= self.rng << 13;
+        self.rng ^= self.rng >> 7;
+        self.rng ^= self.rng << 17;
+        (self.rng >> 11) as f64 / (1u64 << 53) as f64
+    }
+
     fn allowed(&self, k: &VKey) -> bool {
         let (x, z) = k.corner();
         self.tiles.contains(&voxground::tile_of(x + 1.0, z + 1.0))
@@ -88,14 +117,21 @@ fn parse_config(ed: &mut Editor, text: &str) -> Option<String> {
             }
             "brush" => {
                 ed.brush = match v {
-                    "raise" => Some(Brush::Raise),
-                    "lower" => Some(Brush::Lower),
-                    "smooth" => Some(Brush::Smooth),
-                    "flatten" => Some(Brush::Flatten(0.0)),
-                    "paint" => Some(Brush::Paint(0)),
+                    "raise" => Some(Tool::Column(Brush::Raise)),
+                    "lower" => Some(Tool::Column(Brush::Lower)),
+                    "smooth" => Some(Tool::Column(Brush::Smooth)),
+                    "flatten" => Some(Tool::Column(Brush::Flatten(0.0))),
+                    "paint" => Some(Tool::Column(Brush::Paint(0))),
+                    "fill" => Some(Tool::Column(Brush::Fill(0.0))),
+                    "drain" => Some(Tool::Column(Brush::Drain)),
+                    "stream" => Some(Tool::Column(Brush::Stream)),
+                    "place" => Some(Tool::Place),
+                    "scatter" => Some(Tool::Scatter),
+                    "erase" => Some(Tool::Erase),
                     _ => None,
                 }
             }
+            "model" => ed.model = v.parse::<u16>().ok().filter(|&m| (m as usize) < MODELS.len()).unwrap_or(0),
             "ground" => ed.ground = v.parse::<u8>().unwrap_or(0).min(GROUNDS.len() as u8 - 1),
             "size" => ed.size = v.parse::<f64>().unwrap_or(3.0).clamp(0.3, 25.0),
             "strength" => ed.strength = v.parse::<f64>().unwrap_or(0.5).clamp(0.02, 1.0),
@@ -168,6 +204,12 @@ pub fn editor_update(
     if !ed.on {
         return;
     }
+    // the things it can place, for the page's list (once)
+    if !ed.models_sent {
+        ed.models_sent = true;
+        let list: Vec<String> = MODELS.iter().enumerate().filter(|(i, _)| *i as u16 != model::MINE).map(|(i, m)| format!("{i}:{}", m.name)).collect();
+        page_set_text("wsEditorModels", &list.join(";"));
+    }
     // the draft, once the page has read it (`window.wsEditorDraftIn`: "" when there is none)
     if !ed.draft_loaded && page_has("wsEditorDraftIn") {
         ed.draft_loaded = true;
@@ -230,15 +272,16 @@ pub fn editor_update(
         ed.stroke_target = None;
     }
     ed.since_dab += time.delta_secs_f64();
-    if let (Some((pos, pressure)), Some(brush)) = (at, ed.brush) {
+    if let (Some((pos, pressure)), Some(tool)) = (at, ed.brush) {
         if ed.since_dab >= 1.0 / DABS {
             ed.since_dab = 0.0;
             if let Ok((cam, gt)) = cams.single() {
                 if let Ok(ray) = cam.viewport_to_world(gt, pos) {
                     if let Some(hit) = ground_hit(&bk, t, ray.origin, *ray.direction, pl.x, pl.z) {
-                        // the first dab of a stroke: what to undo to, and the height flatten works towards
-                        if ed.stroke_target.is_none() {
-                            let snap = bk.ground.edits.chunks.clone();
+                        // the first dab of a stroke: what to undo to, and the height flatten and fill work towards
+                        let first = ed.stroke_target.is_none();
+                        if first {
+                            let snap = bk.ground.edits.snapshot();
                             ed.undo.push(snap);
                             if ed.undo.len() > 30 {
                                 ed.undo.remove(0);
@@ -246,22 +289,51 @@ pub fn editor_update(
                             ed.redo.clear();
                             ed.stroke_target = Some(hit[1] as f32);
                         }
-                        let b = match brush {
-                            Brush::Flatten(_) => Brush::Flatten(ed.stroke_target.unwrap_or(hit[1] as f32)),
-                            Brush::Paint(_) => Brush::Paint(ed.ground),
-                            other => other,
-                        };
-                        // raise and lower: up to 2 m a second; smooth and flatten: up to most of the way a second
-                        let s = match b {
-                            Brush::Raise | Brush::Lower => ed.strength * 2.0 / DABS,
-                            _ => (ed.strength * 4.0 / DABS).min(1.0),
-                        } * pressure;
-                        let (size, allowed) = (ed.size, |k: &VKey| ed.allowed(k));
-                        let bk = &mut *bk;
-                        let mut cache = std::mem::take(&mut bk.edit_cache);
-                        bk.ground.edits.dab(t, &mut cache, b, hit[0], hit[2], size, s, &allowed);
-                        bk.edit_cache = cache;
-                        bk.edit_cache.trim(200_000);
+                        match tool {
+                            Tool::Column(brush) => {
+                                let b = match brush {
+                                    Brush::Flatten(_) => Brush::Flatten(ed.stroke_target.unwrap_or(hit[1] as f32)),
+                                    Brush::Fill(_) => Brush::Fill(ed.stroke_target.unwrap_or(hit[1] as f32)),
+                                    Brush::Paint(_) => Brush::Paint(ed.ground),
+                                    other => other,
+                                };
+                                // raise and lower: up to 2 m a second; smooth and flatten: up to most of the way a second
+                                let s = match b {
+                                    Brush::Raise | Brush::Lower => ed.strength * 2.0 / DABS,
+                                    _ => (ed.strength * 4.0 / DABS).min(1.0),
+                                } * pressure;
+                                let (size, allowed) = (ed.size, |k: &VKey| ed.allowed(k));
+                                let bk = &mut *bk;
+                                let mut cache = std::mem::take(&mut bk.edit_cache);
+                                bk.ground.edits.dab(t, &mut cache, b, hit[0], hit[2], size, s, &allowed);
+                                bk.edit_cache = cache;
+                                bk.edit_cache.trim(200_000);
+                            }
+                            Tool::Place => {
+                                if first && ed.tiles.contains(&voxground::tile_of(hit[0], hit[2])) {
+                                    let th = new_thing(&mut ed, hit[0], hit[2]);
+                                    bk.ground.edits.place(th);
+                                }
+                            }
+                            // a few tries a dab (more with strength), each kept only clear of the things placed
+                            // already (by the thing's size: a tree's crown, a house's walls)
+                            Tool::Scatter => {
+                                let tries = 1 + (ed.strength * pressure * 4.0) as usize;
+                                let gap = (MODELS[ed.model as usize].height as f64 * 0.35).clamp(0.6, 8.0);
+                                for _ in 0..tries {
+                                    let (a, d) = (ed.random() * std::f64::consts::TAU, ed.size * ed.random().sqrt());
+                                    let (x, z) = (hit[0] + a.cos() * d, hit[2] + a.sin() * d);
+                                    if ed.tiles.contains(&voxground::tile_of(x, z)) && !bk.ground.edits.placed_near(x, z, gap) {
+                                        let th = new_thing(&mut ed, x, z);
+                                        bk.ground.edits.place(th);
+                                    }
+                                }
+                            }
+                            Tool::Erase => {
+                                let tiles = ed.tiles.clone();
+                                bk.ground.edits.erase(hit[0], hit[2], ed.size, &|tile| tiles.contains(&tile));
+                            }
+                        }
                     }
                 }
             }
@@ -270,11 +342,17 @@ pub fn editor_update(
 
     // what it is doing, for the page
     let brush_name = match ed.brush {
-        Some(Brush::Raise) => "raise",
-        Some(Brush::Lower) => "lower",
-        Some(Brush::Smooth) => "smooth",
-        Some(Brush::Flatten(_)) => "flatten",
-        Some(Brush::Paint(_)) => "paint",
+        Some(Tool::Column(Brush::Raise)) => "raise",
+        Some(Tool::Column(Brush::Lower)) => "lower",
+        Some(Tool::Column(Brush::Smooth)) => "smooth",
+        Some(Tool::Column(Brush::Flatten(_))) => "flatten",
+        Some(Tool::Column(Brush::Paint(_))) => "paint",
+        Some(Tool::Column(Brush::Fill(_))) => "fill",
+        Some(Tool::Column(Brush::Drain)) => "drain",
+        Some(Tool::Column(Brush::Stream)) => "stream",
+        Some(Tool::Place) => "place",
+        Some(Tool::Scatter) => "scatter",
+        Some(Tool::Erase) => "erase",
         None => "none",
     };
     let names: Vec<String> = {
@@ -302,7 +380,7 @@ fn run_command(name: &str, id: &str, ed: &mut Editor, bk: &mut Breakage, pl: &mu
     match name {
         "undo" => {
             if let Some(prev) = ed.undo.pop() {
-                let now = std::mem::replace(&mut bk.ground.edits.chunks, prev);
+                let now = bk.ground.edits.restore(prev);
                 let was = tiles_of(&now);
                 ed.redo.push(now);
                 mark_all(bk, ed, &was);
@@ -311,7 +389,7 @@ fn run_command(name: &str, id: &str, ed: &mut Editor, bk: &mut Breakage, pl: &mu
         }
         "redo" => {
             if let Some(next) = ed.redo.pop() {
-                let now = std::mem::replace(&mut bk.ground.edits.chunks, next);
+                let now = bk.ground.edits.restore(next);
                 let was = tiles_of(&now);
                 ed.undo.push(now);
                 mark_all(bk, ed, &was);
@@ -372,6 +450,7 @@ fn run_command(name: &str, id: &str, ed: &mut Editor, bk: &mut Breakage, pl: &mu
         "discard" => {
             let was = bk.ground.edits.tiles();
             bk.ground.edits.chunks.clear();
+            bk.ground.edits.things.clear();
             for b in lt.main.values() {
                 let _ = bk.ground.edits.from_bytes(b);
             }
@@ -399,13 +478,21 @@ fn run_command(name: &str, id: &str, ed: &mut Editor, bk: &mut Breakage, pl: &mu
     }
 }
 
-/// The tiles a set of chunk edits is in.
-fn tiles_of(chunks: &HashMap<VKey, ChunkEdit>) -> Vec<(i64, i64)> {
+/// The tiles a snapshot of the edits holds.
+fn tiles_of(s: &Snapshot) -> Vec<(i64, i64)> {
     let per = (TILE / 4.0) as i64;
-    let mut v: Vec<(i64, i64)> = chunks.keys().map(|k| (k.ix.div_euclid(per), k.iz.div_euclid(per))).collect();
+    let mut v: Vec<(i64, i64)> = s.chunks.keys().map(|k| (k.ix.div_euclid(per), k.iz.div_euclid(per))).collect();
+    v.extend(s.things.keys().copied());
     v.sort();
     v.dedup();
     v
+}
+
+/// A thing of the model picked at (x, z), turned at random and a little bigger or smaller.
+fn new_thing(ed: &mut Editor, x: f64, z: f64) -> Thing {
+    let yaw = (ed.random() * std::f64::consts::TAU) as f32;
+    let scale = (0.85 + ed.random() * 0.3) as f32;
+    Thing { model: ed.model, x, z, lift: 0.0, yaw, scale }
 }
 
 /// Everything in the tiles picked, every edited tile and the `extra` tiles is drawn again.
@@ -413,10 +500,7 @@ fn mark_all(bk: &mut Breakage, ed: &Editor, extra: &[(i64, i64)]) {
     let mut tiles: HashSet<(i64, i64)> = ed.tiles.clone();
     tiles.extend(bk.ground.edits.tiles());
     tiles.extend(extra.iter().copied());
-    for (a, b) in tiles {
-        let (x0, z0) = (a as f64 * TILE, b as f64 * TILE);
-        bk.ground.edits.rev += 1;
-        let rev = bk.ground.edits.rev;
-        bk.ground.edits.changed.push((rev, [x0, z0, x0 + TILE, z0 + TILE]));
+    for tile in tiles {
+        bk.ground.edits.mark_tile(tile);
     }
 }

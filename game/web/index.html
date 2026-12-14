@@ -345,7 +345,7 @@
     pointer-events: none; font: 12px Georgia, serif; letter-spacing: .04em; color: #fff4d8; background: rgba(150,90,20,.85);
     border: 1px solid rgba(255,220,150,.6); border-radius: 12px; padding: 3px 10px; white-space: nowrap; }
   /* the editor (?editor=1): a panel bottom right */
-  #editor { position: fixed; right: 86px; bottom: max(10px, env(safe-area-inset-bottom)); z-index: 4; width: 250px;
+  #editor { position: fixed; right: 86px; bottom: max(10px, env(safe-area-inset-bottom)); z-index: 4; width: 250px; max-height: calc(100vh - 70px); overflow-y: auto; box-sizing: border-box;
     background: rgba(8,12,24,.82); border: 1px solid rgba(242,234,214,.35); border-radius: 8px; padding: 8px; font-size: 13px; }
   #editor[hidden] { display: none; }
   #editor .ed-row { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; align-items: center; }
@@ -369,6 +369,7 @@
     <button id="ed-paint" title="On: a finger on the right (or the left button) paints. Off: it turns the view">Paint</button></div>
   <div class="ed-row" id="ed-brushes"></div>
   <div class="ed-row" id="ed-ground-row"><select id="ed-ground"></select></div>
+  <div class="ed-row" id="ed-model-row"><select id="ed-model"><option value="0">(loading the list…)</option></select></div>
   <div class="ed-row">Size <input id="ed-size" type="range" min="0.5" max="20" step="0.5"><span id="ed-size-v"></span></div>
   <div class="ed-row">Strength <input id="ed-strength" type="range" min="0.05" max="1" step="0.05"><span id="ed-strength-v"></span></div>
   <div class="ed-row"><button id="ed-undo">Undo</button><button id="ed-redo">Redo</button><button id="ed-play">Playtest</button></div>
@@ -1332,11 +1333,11 @@
   // localStorage["worldshard-editor"]; the map picks the 200 m tiles ---
   const EDITOR = new URLSearchParams(location.search).get("editor") === "1";
   const ED_KEY = "worldshard-editor", ED_TILES = "worldshard-editor-tiles", TILE = 200;
-  const ed = { tiles: [], brush: "raise", ground: 0, size: 3, strength: 0.5, paint: true, cmd: "", n: 0, picking: false, playing: false };
+  const ed = { tiles: [], brush: "raise", ground: 0, model: 0, size: 3, strength: 0.5, paint: true, cmd: "", n: 0, picking: false, playing: false };
   try { ed.tiles = JSON.parse(localStorage.getItem(ED_TILES) || "[]"); } catch {}
   const edSend = (cmd) => {
     if (cmd) { ed.n += 1; ed.cmd = `${cmd}:${Date.now()}-${ed.n}`; }
-    const line = [`tiles=${ed.tiles.map((t) => t.join(",")).join(";")}`, `brush=${ed.brush}`, `ground=${ed.ground}`,
+    const line = [`tiles=${ed.tiles.map((t) => t.join(",")).join(";")}`, `brush=${ed.brush}`, `ground=${ed.ground}`, `model=${ed.model}`,
       `size=${ed.size}`, `strength=${ed.strength}`, `paint=${ed.paint ? 1 : 0}`, `cmd=${ed.cmd}`].join("|");
     try { localStorage.setItem(ED_KEY, line); localStorage.setItem(ED_TILES, JSON.stringify(ed.tiles)); } catch {}
   };
@@ -1446,7 +1447,8 @@
     const panel = document.getElementById("editor");
     panel.hidden = false;
     const $ = (id) => document.getElementById(id);
-    const brushes = [["raise", "Raise"], ["lower", "Lower"], ["smooth", "Smooth"], ["flatten", "Flatten"], ["paint", "Paint ground"]];
+    const brushes = [["raise", "Raise"], ["lower", "Lower"], ["smooth", "Smooth"], ["flatten", "Flatten"], ["paint", "Paint ground"],
+      ["fill", "Fill water"], ["drain", "Drain"], ["stream", "Stream"], ["place", "Place"], ["scatter", "Scatter"], ["erase", "Erase things"]];
     const grounds = ["Grass", "Dry grass", "Sand", "Rock", "Snow", "Soil", "Mud", "Path", "Ash"];
     for (const [k, label] of brushes) {
       const b = document.createElement("button"); b.textContent = label; b.dataset.k = k;
@@ -1455,6 +1457,21 @@
     }
     grounds.forEach((g, i) => { const o = document.createElement("option"); o.value = i; o.textContent = g; $("ed-ground").appendChild(o); });
     $("ed-ground").onchange = (e) => { ed.ground = Number(e.target.value); edSend(); };
+    $("ed-model").onchange = (e) => { ed.model = Number(e.target.value); edSend(); };
+    // the things the game can place (window.wsEditorModels: "id:name;…"), once it has said
+    const modelsWait = setInterval(() => {
+      const list = String(window.wsEditorModels || "");
+      if (!list) return;
+      clearInterval(modelsWait);
+      const sel = $("ed-model");
+      sel.innerHTML = "";
+      for (const part of list.split(";")) {
+        const i = part.indexOf(":");
+        const o = document.createElement("option"); o.value = part.slice(0, i); o.textContent = part.slice(i + 1).replace(/_/g, " ");
+        sel.appendChild(o);
+      }
+      sel.value = String(ed.model);
+    }, 500);
     $("ed-size").value = ed.size; $("ed-strength").value = ed.strength;
     $("ed-size").oninput = (e) => { ed.size = Number(e.target.value); edShow(); edSend(); };
     $("ed-strength").oninput = (e) => { ed.strength = Number(e.target.value); edShow(); edSend(); };
@@ -1497,6 +1514,7 @@
       $("ed-paint").classList.toggle("on", ed.paint);
       $("ed-paint").textContent = ed.paint ? "Paint: on" : "Paint: off";
       $("ed-ground-row").hidden = ed.brush !== "paint";
+      $("ed-model-row").hidden = ed.brush !== "place" && ed.brush !== "scatter";
       $("ed-size-v").textContent = `${ed.size} m`;
       $("ed-strength-v").textContent = `${Math.round(ed.strength * 100)}%`;
       $("ed-play").textContent = ed.playing ? "Stop" : "Playtest";

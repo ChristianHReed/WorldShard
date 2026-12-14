@@ -1156,7 +1156,12 @@ fn move_player(
         clamp_to_wall(&mut pl, &mut banner);
     } else {
         let s = t.sample(pl.x, pl.z);
-        let water = s.water.unwrap_or(f64::MIN);
+        // (the editor's water where it was edited)
+        let water = match bk.ground.edits.water_at(pl.x, pl.z) {
+            Some((w, _)) if w.is_finite() => w as f64,
+            Some(_) => f64::MIN,
+            None => s.water.unwrap_or(f64::MIN),
+        };
         let swimming = ground < water - 1.0;
         let speed = match (swimming, run) {
             (true, true) => 7.0,
@@ -1610,6 +1615,11 @@ struct Plants {
     ready: bool,
     /// how far through the dug patches (`Breakage::bare`) the small plants have caught up
     bare_seen: usize,
+    /// the editor's changes to what things stand on or are (`Edits::props_changed`) looked at, the squares still
+    /// to place again (at most three times a second), and when they last were
+    props_seen: u64,
+    props_rects: Vec<[f64; 4]>,
+    props_last: f64,
 }
 
 /// Spawns real models for `placements` under one anchored entity.
@@ -1630,7 +1640,8 @@ fn spawn_models(
 ) -> Entity {
     let parent = commands.spawn((anchor, Transform::default(), Visibility::default())).id();
     for (index, p) in placements.iter().enumerate() {
-        if p.model == model::MINE {
+        // (mine entrances are stand-ins; things the editor took away have size 0)
+        if p.model == model::MINE || p.scale <= 0.0 {
             continue;
         }
         let info = &MODELS[p.model as usize];
@@ -1705,6 +1716,41 @@ fn stream_plants(
             }
         }
     }
+    // the editor changed what things stand on or are: the cells over it are placed again, the near ones at once
+    // (the old one goes once the new is there)
+    let mut redo: HashSet<(i64, i64)> = HashSet::new();
+    let mut retire: Vec<Entity> = Vec::new();
+    if bk.ground.edits.props_rev != pt.props_seen {
+        let seen = pt.props_seen;
+        let rects: Vec<[f64; 4]> = bk.ground.edits.props_changed.iter().filter(|(r, _)| *r > seen).map(|(_, q)| *q).collect();
+        pt.props_rects.extend(rects);
+        pt.props_seen = bk.ground.edits.props_rev;
+    }
+    if !pt.props_rects.is_empty() && now_ms() - pt.props_last > 330.0 {
+        pt.props_last = now_ms();
+        let rects = std::mem::take(&mut pt.props_rects);
+        let over = |c: &(i64, i64), size: f64| {
+            let (x0, z0) = (c.0 as f64 * size, c.1 as f64 * size);
+            rects.iter().any(|r| x0 < r[2] && x0 + size > r[0] && z0 < r[3] && z0 + size > r[1])
+        };
+        let cells: Vec<(i64, i64)> = pt.placements.keys().copied().filter(|c| over(c, PROP_CELL)).collect();
+        for c in cells {
+            pt.placements.remove(&c);
+            if let Some(e) = pt.near.remove(&c) {
+                retire.push(e);
+                redo.insert(c);
+            }
+            if let Some(Some(e)) = pt.far.remove(&c) {
+                commands.entity(e).despawn();
+            }
+        }
+        let small: Vec<(i64, i64)> = pt.detail.keys().copied().filter(|c| over(c, DETAIL_CELL)).collect();
+        for c in small {
+            if let Some(Some(e)) = pt.detail.remove(&c) {
+                commands.entity(e).despawn();
+            }
+        }
+    }
     pt.ready = true;
     let ground = meshgen::ground_under(t, pl.x, pl.z, pl.y);
     let above = pl.y - ground;
@@ -1729,16 +1775,18 @@ fn stream_plants(
     // stand-in shapes)
     let mut budget = if first { usize::MAX } else { 2 };
     for &c in &near_want {
-        if budget == 0 {
-            break;
+        if budget == 0 && !redo.contains(&c) {
+            continue;
         }
         if pt.near.contains_key(&c) {
             continue;
         }
         let fine = q.fine;
+        let edits = &bk.ground.edits;
         let pl_list = pt.placements.entry(c).or_insert_with(|| {
             let mut v = meshgen::prop_placements(t, c.0, c.1);
             v.retain(|p| fine || !meshgen::blades_only_fine(p.model));
+            edits.edit_placements(t, &mut v, (c.0 as f64 + 0.5) * PROP_CELL, (c.1 as f64 + 0.5) * PROP_CELL, PROP_CELL * 0.5, true);
             v
         });
         let mut seen = HashSet::new();
@@ -1751,7 +1799,10 @@ fn stream_plants(
         let (x, z) = ((c.0 as f64 + 0.5) * PROP_CELL, (c.1 as f64 + 0.5) * PROP_CELL);
         let e = spawn_models(&mut commands, &mut meshes, &mut materials, &mut pt.materials, &ma, &mats.plants, &kinds.0, Anchor { x, y: 0.0, z }, pl_list, true, Some(c), vox_on.then_some(&mut *vp));
         pt.near.insert(c, e);
-        budget -= 1;
+        budget = budget.saturating_sub(1);
+    }
+    for e in retire {
+        commands.entity(e).despawn();
     }
     // far cells: one merged mesh of stand-in shapes each
     let mut budget = if first { if q.name == "full" { 60 } else { 16 } } else { 4 };
@@ -1762,7 +1813,12 @@ fn stream_plants(
         if pt.far.contains_key(&c) {
             continue;
         }
-        let pl_list = pt.placements.entry(c).or_insert_with(|| meshgen::prop_placements(t, c.0, c.1));
+        let edits = &bk.ground.edits;
+        let pl_list = pt.placements.entry(c).or_insert_with(|| {
+            let mut v = meshgen::prop_placements(t, c.0, c.1);
+            edits.edit_placements(t, &mut v, (c.0 as f64 + 0.5) * PROP_CELL, (c.1 as f64 + 0.5) * PROP_CELL, PROP_CELL * 0.5, true);
+            v
+        });
         let e = meshgen::placeholder_mesh(&kinds.0, pl_list, true).map(|m| {
             let (x, z) = ((c.0 as f64 + 0.5) * PROP_CELL, (c.1 as f64 + 0.5) * PROP_CELL);
             spawn_anchored(&mut commands, &mut meshes, Anchor { x, y: 0.0, z }, vec![(m, mats.plants.clone())])
@@ -1804,10 +1860,13 @@ fn stream_plants(
             continue;
         }
         let (dcx, dcz) = ((c.0 as f64 + 0.5) * DETAIL_CELL, (c.1 as f64 + 0.5) * DETAIL_CELL);
-        let list: Vec<Placement> = meshgen::detail_placements(t, c.0, c.1)
+        let mut list: Vec<Placement> = meshgen::detail_placements(t, c.0, c.1)
             .into_iter()
             .filter(|p| (q.fine || !meshgen::blades_only_fine(p.model)) && !dug_away(&bk, t, dcx + p.pos[0] as f64, dcz + p.pos[2] as f64))
             .collect();
+        // (on the sculpted ground; none where the editor took things away)
+        bk.ground.edits.edit_placements(t, &mut list, dcx, dcz, DETAIL_CELL * 0.5, false);
+        list.retain(|p| p.scale > 0.0);
         let mut seen = HashSet::new();
         for p in &list {
             if seen.insert(p.model) && !model_ready(&ma, p.model) {

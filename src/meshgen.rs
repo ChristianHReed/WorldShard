@@ -1405,6 +1405,10 @@ fn placeholder_height(k: PropKind) -> f32 {
 pub fn placeholder_mesh(kinds: &PropKinds, placements: &[Placement], far: bool) -> Option<MeshData> {
     let mut m = MeshData::default();
     for p in placements {
+        // (taken away in the editor)
+        if p.scale <= 0.0 {
+            continue;
+        }
         if far && p.model != model::MINE {
             if let Some((w, l, h)) = building_box(p.model) {
                 house_box(&mut m, p.pos, p.rot, w, l, h, p.tint);

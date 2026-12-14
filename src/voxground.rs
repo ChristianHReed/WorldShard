@@ -456,7 +456,7 @@ pub fn build(t: &Terrain, cache: &mut Cache, key: VKey, cap: f64, dug: &Dug) -> 
         }
         lk
     };
-    let water = water_mesh(&lat, &hh, x0, z0, c, n, cx, cz);
+    let water = water_mesh(&lat, &hh, x0, z0, c, n, cx, cz, edited.then_some(&dug.edits));
     if let Some(m) = dug_mesh {
         return VChunk { key, centre: [cx, cz], mesh: Some(m), water };
     }
@@ -608,7 +608,8 @@ fn water_top(level: f32) -> f64 {
 /// is next to it (the steps of a river, water over a drop). The colour and the uv (how deep, how fast it runs)
 /// are the terrain's water's, so it looks the same (the water shader's world-water mode).
 #[allow(clippy::too_many_arguments)]
-fn water_mesh(lat: &Lattice, hh: &[i32], x0: f64, z0: f64, c: f64, n: usize, cx: f64, cz: f64) -> Option<MeshData> {
+#[allow(clippy::too_many_arguments)]
+fn water_mesh(lat: &Lattice, hh: &[i32], x0: f64, z0: f64, c: f64, n: usize, cx: f64, cz: f64, edits: Option<&crate::sculpt::Edits>) -> Option<MeshData> {
     let g = n + 2;
     // each column's water top (metres; NaN where there is none), with one more column all round
     let mut wt = vec![f64::NAN; g * g];
@@ -617,11 +618,17 @@ fn water_mesh(lat: &Lattice, hh: &[i32], x0: f64, z0: f64, c: f64, n: usize, cx:
         for i in 0..g {
             let (x, z) = (x0 + (i as f64 - 0.5) * c, z0 + (j as f64 - 0.5) * c);
             let lk = lat.look(x, z);
-            if !lk.water.is_nan() {
-                let top = water_top(lk.water);
+            // (the editor's water in place of the generator's, where it was edited)
+            let (level, run) = match edits.and_then(|e| e.water_at(x, z)) {
+                Some((w, _)) if w == crate::sculpt::DRAINED => (f32::NAN, false),
+                Some((w, f)) => (w, f),
+                None => (lk.water, lk.river),
+            };
+            if !level.is_nan() {
+                let top = water_top(level);
                 if top > hh[j * g + i] as f64 * c + 1e-6 {
                     wt[j * g + i] = top;
-                    river[j * g + i] = lk.river;
+                    river[j * g + i] = run;
                 }
             }
         }

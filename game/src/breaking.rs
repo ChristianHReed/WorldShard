@@ -401,7 +401,7 @@ fn topple_over_holes(
             }
             let (cx, cz) = ((cell.0 as f64 + 0.5) * PROP_CELL, (cell.1 as f64 + 0.5) * PROP_CELL);
             for (i, p) in list.iter().enumerate() {
-                let tree = matches!(MODELS.get(p.model as usize).and_then(|m| m.far), Some(PropKind::Broad) | Some(PropKind::Pine) | Some(PropKind::Dead));
+                let tree = p.scale > 0.0 && matches!(MODELS.get(p.model as usize).and_then(|m| m.far), Some(PropKind::Broad) | Some(PropKind::Pine) | Some(PropKind::Dead));
                 let foot = [cx + p.pos[0] as f64, p.pos[1] as f64, cz + p.pos[2] as f64];
                 if !tree || foot[0] < x0 || foot[0] >= x0 + c || foot[2] < z0 || foot[2] >= z0 + c {
                     continue;
@@ -540,7 +540,7 @@ fn strike(
         let Some(list) = pt.placements.get(&cell) else { continue };
         let (cx, cz) = ((cell.0 as f64 + 0.5) * PROP_CELL, (cell.1 as f64 + 0.5) * PROP_CELL);
         for (i, p) in list.iter().enumerate() {
-            if p.model == model::MINE {
+            if p.model == model::MINE || p.scale <= 0.0 {
                 continue;
             }
             let h = MODELS[p.model as usize].height as f64 * p.scale as f64;
@@ -754,7 +754,7 @@ fn start_gather_test(bk: &mut Breakage, pt: &Plants, pl: &mut Player) {
         let (cx, cz) = ((cell.0 as f64 + 0.5) * PROP_CELL, (cell.1 as f64 + 0.5) * PROP_CELL);
         for (i, p) in list.iter().enumerate() {
             let key = (cell, i as u32);
-            let tree = matches!(MODELS[p.model as usize].far, Some(PropKind::Broad) | Some(PropKind::Pine));
+            let tree = p.model != model::MINE && p.scale > 0.0 && matches!(MODELS[p.model as usize].far, Some(PropKind::Broad) | Some(PropKind::Pine));
             let pos = [cx + p.pos[0] as f64, p.pos[1] as f64, cz + p.pos[2] as f64];
             let d = (pos[0] - pl.x).hypot(pos[2] - pl.z);
             if tree && !bk.broken.contains_key(&key) && d > 3.0 && d < 40.0 && nearest.is_none_or(|n| d < n.0) {
@@ -926,7 +926,7 @@ pub fn break_props(
         let Some(list) = pt.placements.get(&cell) else { continue };
         let (cx, cz) = ((cell.0 as f64 + 0.5) * PROP_CELL, (cell.1 as f64 + 0.5) * PROP_CELL);
         for p in list {
-            let tree = matches!(MODELS[p.model as usize].far, Some(PropKind::Broad) | Some(PropKind::Pine));
+            let tree = p.model != model::MINE && p.scale > 0.0 && matches!(MODELS[p.model as usize].far, Some(PropKind::Broad) | Some(PropKind::Pine));
             let pos = [cx + p.pos[0] as f64, p.pos[1] as f64, cz + p.pos[2] as f64];
             let d = (pos[0] - pl.x).hypot(pos[2] - pl.z);
             if tree && d > 2.0 && d < 40.0 && nearest.is_none_or(|n| d < n.0) {
