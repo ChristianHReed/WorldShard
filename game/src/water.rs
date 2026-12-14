@@ -13,7 +13,6 @@ use bevy::prelude::*;
 use bevy::camera::primitives::Aabb;
 use bevy::light::NotShadowCaster;
 
-use worldshard::breakage::patch_corner;
 use worldshard::fluid::{self, Sampler, Spec, Waves, Zone, U};
 use worldshard::meshgen::{self, MeshData};
 
@@ -210,7 +209,7 @@ pub fn run_water(
     mut wz: ResMut<WaterZone>,
 ) {
     let t = &w.0;
-    let dug: Vec<(i64, i64)> = std::mem::take(&mut bk.dug);
+    let dug: Vec<[f64; 4]> = std::mem::take(&mut bk.dug);
     let ground = meshgen::ground_under(t, pl.x, pl.z, pl.y);
     let wz = &mut *wz;
     // none when flying high: nothing near enough to move
@@ -266,12 +265,12 @@ pub fn run_water(
     let testing = wz.test_spot.is_some() && wz.test_t > 0.0;
     let Some(z) = wz.zone.as_mut() else { return };
 
-    // ground dug (or put back) here: the columns over those patches
+    // ground dug (or dug again from a save) here: the columns over those squares
     if !dug.is_empty() {
         let sm_size = z.spec.n as f64 * U;
         let sm = Sampler::new(t, z.spec.x0, z.spec.z0, sm_size);
-        for k in dug {
-            let (px, pz, c) = patch_corner(k);
+        for [px, pz, x1, _] in dug {
+            let c = x1 - px;
             let (i0, k0) = (((px - z.spec.x0) / U).floor() as i64, ((pz - z.spec.z0) / U).floor() as i64);
             let m = (c / U).round() as i64;
             for kk in k0.max(0)..(k0 + m).min(z.spec.n) {

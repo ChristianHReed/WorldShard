@@ -402,7 +402,8 @@ try {
   // water (the voxel engine's): on a Southwest beach ten metres from the sea, the waves come in; then the game
   // digs a trench from the player's feet to the sea (the page key "worldshard-water-test") and the sea runs in
   try {
-    const v = scaled({ x: -1218496, z: 1022480, yaw: 3.927, pitch: -0.2, hours: 11 });
+    // (at a quarter size the beach is narrower: the spot is set in game metres, 14 m up the beach from the sea)
+    const v = scaled({ real: true, x: -304617, z: 255613, yaw: 3.927, pitch: -0.2, hours: 11 });
     const req = `${Date.now()};${v.x};${v.z};${v.yaw};${v.pitch};${v.hours};0;0`;
     await page.evaluate((r) => localStorage.setItem("worldshard-travel", r), req);
     await page.waitForFunction((x, z) => {

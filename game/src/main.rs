@@ -37,6 +37,7 @@ use worldshard::sky::{clock_rate, clock_text, sun_state};
 use worldshard::tiles::{self, Eye, Horizon, Stamp, Tops};
 use worldshard::world::WALL_R;
 use worldshard::world::Terrain;
+use worldshard::voxground::Detail;
 
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::JsValue;
@@ -45,6 +46,7 @@ mod breaking;
 use breaking::{BreakMode, Breakage, PropPart, TexSamples};
 
 mod water;
+mod voxels;
 
 // Pulled in only to switch on browser randomness for Bevy's dependencies.
 #[cfg(target_arch = "wasm32")]
@@ -73,6 +75,8 @@ struct Quality {
     view: f64,
     /// The 10 cm grid (single grass blades and flowers, finer breaking); phones use 20 cm.
     fine: bool,
+    /// The voxel ground round the player (see voxels.rs); None: smooth land everywhere.
+    vox: Option<Detail>,
     name: &'static str,
 }
 
@@ -82,7 +86,7 @@ struct DeviceQuality(Quality);
 
 impl Quality {
     fn detect() -> Quality {
-        let full = Quality { scale: None, split_k: lod::SPLIT_K, prop_radius: 520.0, near_radius: 100.0, detail_radius: 44.0, grass_radius: 56.0, msaa: true, shadow_distance: 400.0, cascades: 1, shadow_map: 2048, view: lod::DEFAULT_VIEW, fine: true, name: "full" };
+        let full = Quality { scale: None, split_k: lod::SPLIT_K, prop_radius: 520.0, near_radius: 100.0, detail_radius: 44.0, grass_radius: 56.0, msaa: true, shadow_distance: 400.0, cascades: 1, shadow_map: 2048, view: lod::DEFAULT_VIEW, fine: true, vox: Some(Detail::FULL), name: "full" };
         #[cfg(target_arch = "wasm32")]
         {
             let Some(w) = web_sys::window() else { return full };
@@ -97,10 +101,10 @@ impl Quality {
                 .map_or(false, |v| v == "lite");
             let phone = iw.min(ih) < 700.0;
             if lite {
-                return Quality { scale: Some(dpr.min(0.75)), split_k: 0.6, prop_radius: 200.0, near_radius: 50.0, detail_radius: 0.0, grass_radius: 0.0, msaa: false, shadow_distance: 0.0, cascades: 1, shadow_map: 512, view: 2_600_000.0 * worldshard::world::S, fine: false, name: "lite" };
+                return Quality { scale: Some(dpr.min(0.75)), split_k: 0.6, prop_radius: 200.0, near_radius: 50.0, detail_radius: 0.0, grass_radius: 0.0, msaa: false, shadow_distance: 0.0, cascades: 1, shadow_map: 512, view: 2_600_000.0 * worldshard::world::S, fine: false, vox: Some(Detail::LITE), name: "lite" };
             }
             if phone {
-                return Quality { scale: Some(dpr.min(1.0)), split_k: 0.8, prop_radius: 320.0, near_radius: 70.0, detail_radius: 30.0, grass_radius: 40.0, msaa: true, shadow_distance: 160.0, cascades: 1, shadow_map: 1024, view: lod::DEFAULT_VIEW, fine: false, name: "phone" };
+                return Quality { scale: Some(dpr.min(1.0)), split_k: 0.8, prop_radius: 320.0, near_radius: 70.0, detail_radius: 30.0, grass_radius: 40.0, msaa: true, shadow_distance: 160.0, cascades: 1, shadow_map: 1024, view: lod::DEFAULT_VIEW, fine: false, vox: Some(Detail::PHONE), name: "phone" };
             }
             return Quality { scale: Some(dpr.min(1.5)), ..full };
         }
@@ -185,6 +189,9 @@ struct HazeUniform {
     waves: Vec4,
     /// the sky overhead (linear), for the water's reflections
     sky: Vec4,
+    /// the voxel ground's square (x0, z0, x1, z1 from the camera): the smooth land (holes_n.w 2) leaves it
+    /// out, as the voxel ground draws it there; empty (x1 <= x0) when there is none
+    vzone: Vec4,
 }
 
 /// The sky dome and the Cloudwall: their own shader (sky.wesl).
@@ -269,13 +276,19 @@ fn water_material(see_through: bool) -> GroundMaterial {
             holes_n: Vec4::ZERO,
             waves: Vec4::ZERO,
             sky: Vec4::ONE,
+            vzone: Vec4::ZERO,
         } },
     }
 }
 
 #[derive(Resource)]
 struct Mats {
+    /// the bridge, the city and the landmarks
     ground: Handle<GroundMaterial>,
+    /// the smooth land (the terrain chunks): leaves out the voxel ground's square
+    terrain: Handle<GroundMaterial>,
+    /// the voxel ground (see voxels.rs): back faces culled
+    voxel: Handle<GroundMaterial>,
     /// the world's water and lava: the terrain's material in a water mode (see haze.wesl)
     water: Handle<GroundMaterial>,
     lava: Handle<GroundMaterial>,
@@ -302,6 +315,8 @@ struct Player {
 #[derive(Resource, Default)]
 struct Streamer {
     chunks: HashMap<NodeKey, Entity>,
+    /// each chunk's land mesh (hidden where the voxel ground covers all of it: see voxels.rs)
+    land: HashMap<NodeKey, Entity>,
     grass: HashMap<(i64, i64), Option<Entity>>,
     ready: bool,
     /// (tiled loading) the chunks wanted, those in view first, and how many are in view; worked out again only
@@ -319,12 +334,12 @@ struct Streamer {
     bare_seen: usize,
 }
 
-/// The grass and small-plant cells (side `cell`) over a dug patch.
-fn cells_over_patch(k: (i64, i64), cell: f64) -> Vec<(i64, i64)> {
-    let (x0, z0, c) = worldshard::breakage::patch_corner(k);
+/// The grass and small-plant cells (side `cell`) over a dug square (x0, z0, x1, z1).
+fn cells_over_patch(k: [f64; 4], cell: f64) -> Vec<(i64, i64)> {
+    let [x0, z0, x1, z1] = k;
     let mut v = Vec::new();
-    for j in (z0 / cell).floor() as i64..=((z0 + c) / cell).floor() as i64 {
-        for i in (x0 / cell).floor() as i64..=((x0 + c) / cell).floor() as i64 {
+    for j in (z0 / cell).floor() as i64..=(z1 / cell).floor() as i64 {
+        for i in (x0 / cell).floor() as i64..=(x1 / cell).floor() as i64 {
             v.push((i, j));
         }
     }
@@ -528,6 +543,7 @@ fn main() {
         .insert_resource(Banner::default())
         .insert_resource(TouchState::default())
         .insert_resource(Streamer::default())
+        .init_resource::<voxels::VoxGround>()
         .init_resource::<water::WaterZone>()
         .insert_resource(Plants::default())
         .insert_resource(TexSamples::default())
@@ -549,7 +565,7 @@ fn main() {
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (move_player, stream_world, stream_plants, place_relative, sky_and_light, update_hud, autosave, hide_loader).chain(),
+            (move_player, stream_world, voxels::stream_voxels, stream_plants, place_relative, sky_and_light, update_hud, autosave, hide_loader).chain(),
         )
         .add_systems(Update, (apply_settings, web_bridge).before(move_player))
         .add_systems(Update, show_city_pieces.after(stream_plants))
@@ -614,7 +630,9 @@ fn setup(
     info!("WorldShard quality: {:?}", *quality);
     let world = Terrain::new();
 
-    let mats = Mats {
+    let mut mats = Mats {
+        terrain: Handle::default(),
+        voxel: Handle::default(),
         ground: ground_materials.add(GroundMaterial {
             base: StandardMaterial {
                 base_color: Color::WHITE,
@@ -640,6 +658,7 @@ fn setup(
                 holes_n: Vec4::ZERO,
                 waves: Vec4::ZERO,
                 sky: Vec4::new(0.3, 0.5, 0.9, 1.0),
+                vzone: Vec4::ZERO,
             } },
         }),
         water: ground_materials.add(water_material(true)),
@@ -652,7 +671,17 @@ fn setup(
             cull_mode: None,
             ..default()
         }),
-    };
+    };    // the smooth land and the voxel ground: the ground's look, each with its own flag (see haze.wesl)
+    let ground_mat = ground_materials.get(&mats.ground).cloned().expect("the ground material");
+    let mut terrain_mat = ground_mat.clone();
+    terrain_mat.extension.u.holes_n.w = 2.0;
+    mats.terrain = ground_materials.add(terrain_mat);
+    let mut voxel_mat = ground_mat;
+    voxel_mat.extension.u.holes_n.w = 1.0;
+    voxel_mat.base.double_sided = false;
+    voxel_mat.base.cull_mode = Some(bevy::render::render_resource::Face::Back);
+    mats.voxel = ground_materials.add(voxel_mat);
+
 
     // ---- the sky and the Cloudwall: one shader (sky.wesl), two modes ----
     let sky_base = StandardMaterial { base_color: Color::WHITE, unlit: true, fog_enabled: false, double_sided: true, cull_mode: None, ..default() };
@@ -1289,7 +1318,8 @@ fn stream_world(
         }
         if let Some(m) = c.terrain {
             let (mesh, aabb) = to_mesh(m);
-            commands.spawn((Mesh3d(assets.add(mesh)), MeshMaterial3d(mats.ground.clone()), aabb, ChildOf(e)));
+            let land = commands.spawn((Mesh3d(assets.add(mesh)), MeshMaterial3d(mats.terrain.clone()), aabb, ChildOf(e))).id();
+            st.land.insert(*k, land);
         }
         st.chunks.insert(*k, e);
         built += 1;
@@ -1309,6 +1339,7 @@ fn stream_world(
         if let Some(e) = st.chunks.remove(&k) {
             commands.entity(e).despawn();
         }
+        st.land.remove(&k);
     }
 
     // grass tufts close to the player (not when flying)
@@ -1828,6 +1859,7 @@ fn sky_and_light(
     bk: Res<Breakage>,
     wz: Res<water::WaterZone>,
     wm: Res<water::WaterMats>,
+    vg: Res<voxels::VoxGround>,
 ) {
     let s = sun_state(pl.hours);
     clear.0 = rgb(s.sky_col);
@@ -1907,6 +1939,16 @@ fn sky_and_light(
         u.holes = holes;
         u.holes_top = tops;
         u.holes_n = Vec4::new(n as f32, 0.0, 0.0, 0.0);
+        u.vzone = vg.active.map_or(Vec4::ZERO, |r| Vec4::new((r[0] - pl.x) as f32, (r[1] - pl.z) as f32, (r[2] - pl.x) as f32, (r[3] - pl.z) as f32));
+    }
+    // the smooth land and the voxel ground: the same, each with its flag
+    if let Some(ext) = ground_materials.get(&mats.ground).map(|g| g.extension.clone()) {
+        for (h, flag) in [(&mats.terrain, 2.0), (&mats.voxel, 1.0)] {
+            if let Some(mut m) = ground_materials.get_mut(h) {
+                m.extension = ext.clone();
+                m.extension.u.holes_n.w = flag;
+            }
+        }
     }
     // dug patches draw their ground with the same look (but keep their own squares)
     if let Some(h) = bk.patch_material() {

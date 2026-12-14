@@ -308,16 +308,20 @@ pub const PATCH_DEPTH: f64 = 3.0;
 /// The smallest piece of dug ground (metres).
 pub const PATCH_SMIN: f64 = 0.25;
 
+/// Where patches are counted from: the terrain's root corner before 2026-12-13 (on the same 8 m grid as now), so
+/// the patches in saves keep their numbers.
+const PATCH_ORIGIN: f64 = -16_777_216.0;
+
 /// Which patch of ground a point is in. Patches are the finest terrain cells (8 m), so a patch is cut from the
 /// same two triangles the ground is drawn with there, and looks exactly like the ground round it.
 pub fn patch_of(x: f64, z: f64) -> (i64, i64) {
-    let (cell, o) = (crate::meshgen::finest_cell(), -crate::lod::ROOT_SIZE / 2.0);
+    let (cell, o) = (crate::meshgen::finest_cell(), PATCH_ORIGIN);
     (((x - o) / cell).floor() as i64, ((z - o) / cell).floor() as i64)
 }
 
 /// A patch's corner (smallest x and z) in world metres, and its side.
 pub fn patch_corner(p: (i64, i64)) -> (f64, f64, f64) {
-    let (cell, o) = (crate::meshgen::finest_cell(), -crate::lod::ROOT_SIZE / 2.0);
+    let (cell, o) = (crate::meshgen::finest_cell(), PATCH_ORIGIN);
     (o + p.0 as f64 * cell, o + p.1 as f64 * cell, cell)
 }
 
