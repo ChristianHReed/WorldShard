@@ -1,11 +1,10 @@
-[10.9s] console.log: %cWARN%c /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy_render-0.20.1/src/renderer/mod.rs:313%c The selected adapter is using a driver that only supports software rendering. This is likely to be very slow. See https://bevy.org/learn/errors/b0006/ color: orange; background: #4
-[11.0s] console.log: %cWARN%c /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy_pbr-0.20.1/src/ssao/mod.rs:68%c ScreenSpaceAmbientOcclusionPlugin not loaded. GPU lacks support: Limits::max_storage_textures_per_shader_stage is less than 5. color: orange; background: #444 color: gray; font-style: ital
-[15.2s] world drawing
-[580.1s] 50a-vox-start: 299/299 built, 206 in view, 299 kept; voxels 318/318 built, 40934 triangles, shown
-[644.0s] 50b-vox-start-down: 199/214 built, 107 in view, 316 kept; voxels 318/318 built, 40934 triangles, shown
-[1077.5s] 50c-vox-south-hills: terrain still coming
-[1243.9s] 50c-vox-south-hills: 286/328 built, 171 in view, 471 kept; voxels 267/267 built, 135624 triangles, shown
-[1731.4s] 50d-vox-north: terrain still coming
-[1862.2s] 50d-vox-north: 253/253 built, 186 in view, 253 kept; voxels 276/276 built, 192144 triangles, shown
-[2334.3s] 50e-vox-farm: terrain still coming
-[2400.1s] error: Protocol error (Page.captureScreenshot): Target closed
+[10.8s] console.log: %cWARN%c /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy_render-0.20.1/src/renderer/mod.rs:313%c The selected adapter is using a driver that only supports software rendering. This is likely to be very slow. See https://bevy.org/learn/errors/b0006/ color: orange; background: #4
+[10.9s] console.log: %cWARN%c /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy_pbr-0.20.1/src/ssao/mod.rs:68%c ScreenSpaceAmbientOcclusionPlugin not loaded. GPU lacks support: Limits::max_storage_textures_per_shader_stage is less than 5. color: orange; background: #444 color: gray; font-style: ital
+[14.2s] world drawing
+[535.3s] 50e-vox-farm: terrain still coming
+[607.7s] 50e-vox-farm: 283/283 built, 140 in view, 283 kept; voxels 273/273 built, 47334 triangles, shown
+[943.6s] 50f-vox-needles-beach: 192/192 built, 99 in view, 192 kept; voxels 294/294 built, 28692 triangles, shown
+[1377.6s] 50g-vox-arch: terrain still coming
+[1456.7s] 50g-vox-arch: 197/197 built, 103 in view, 197 kept; voxels 300/300 built, 251222 triangles, shown
+[1905.9s] 50h-vox-start-again: terrain still coming
+[1983.5s] 50h-vox-start-again: 299/299 built, 206 in view, 299 kept; voxels 318/318 built, 40934 triangles, shown
