@@ -179,6 +179,9 @@ struct Look {
     uv: [f32; 2],
     /// what is under the top cube (linear)
     soil: [f32; 3],
+    /// the water's level here (NaN where there is none), and whether it runs (a river)
+    water: f32,
+    river: bool,
 }
 
 /// The terrain's 8 m grid points already worked out, shared by the chunks built one after another (neighbouring
@@ -254,7 +257,7 @@ impl Lattice {
                     let rocky = uv[1] > 0.5;
                     let soil = if rocky { [0.47, 0.44, 0.40] } else { crate::breakage::soil_colour(&s) };
                     let soil = lin3([soil[0] as f32, soil[1] as f32, soil[2] as f32]);
-                    Look { n, c: [c[0], c[1], c[2]], uv, soil: [soil[0], soil[1], soil[2]] }
+                    Look { n, c: [c[0], c[1], c[2]], uv, soil: [soil[0], soil[1], soil[2]], water: s.water.map_or(f32::NAN, |w| w as f32), river: s.river }
                 });
                 look.push(lk);
             }
@@ -310,7 +313,10 @@ impl Lattice {
         let uv1 = (a.uv[1] * (1.0 - u) + b.uv[1] * u) * (1.0 - w) + (c.uv[1] * (1.0 - u) + d.uv[1] * u) * w;
         // (the canyon's rock beds and the ground beside them don't blend: the nearest point's says)
         let near = [a, b, c, d][(u > 0.5) as usize + 2 * (w > 0.5) as usize];
-        Look { n: [n[0] / l, n[1] / l, n[2] / l], c: mix(a.c, b.c, c.c, d.c), uv: [if near.uv[0] < 0.0 { near.uv[0] } else { uv0 }, uv1], soil: near.soil }
+        // (the water's level over a grid cell is the highest of its four corners', as the terrain draws it)
+        let water = [a.water, b.water, c.water, d.water].iter().copied().filter(|w| !w.is_nan()).fold(f32::NAN, f32::max);
+        let river = [a, b, c, d].iter().any(|p| p.river && !p.water.is_nan());
+        Look { n: [n[0] / l, n[1] / l, n[2] / l], c: mix(a.c, b.c, c.c, d.c), uv: [if near.uv[0] < 0.0 { near.uv[0] } else { uv0 }, uv1], soil: near.soil, water, river }
     }
 }
 
@@ -344,6 +350,8 @@ pub struct VChunk {
     pub key: VKey,
     pub centre: [f64; 2],
     pub mesh: Option<MeshData>,
+    /// the water at rest over it (the sea, lakes and rivers), in columns: drawn see-through
+    pub water: Option<MeshData>,
 }
 
 struct Mesher {
@@ -399,15 +407,14 @@ pub fn cube_for(key: &VKey, relief: f64, cap: f64) -> f64 {
 
 /// Builds one chunk of voxel ground (with at most `cap` steps: see [`cube_for`]); a dug one from its cubes.
 pub fn build(t: &Terrain, cache: &mut Cache, key: VKey, cap: f64, dug: &Dug) -> VChunk {
-    if let Some(m) = dug.mesh(&key) {
-        return VChunk { key, centre: [key.centre().0, key.centre().1], mesh: Some(m) };
-    }
+    let dug_mesh = dug.mesh(&key);
     let (x0, z0) = key.corner();
     let s = key.size();
     let (cx, cz) = key.centre();
     // heights a quarter of the chunk beyond it all round (for the columns next to it, however big its cubes)
     let lat = Lattice::new(t, cache, [x0 - s * 0.25, z0 - s * 0.25, x0 + s * 1.25, z0 + s * 1.25], [x0, z0, x0 + s, z0 + s]);
-    let c = cube_for(&key, lat.relief(), cap);
+    // (a dug chunk is drawn from its cubes; its water at rest from its columns as they were, in 10 cm cubes)
+    let c = if dug_mesh.is_some() { key.cell() } else { cube_for(&key, lat.relief(), cap) };
     let n = (s / c).round() as usize;
     // the columns' heights (in cubes), with one more column all round
     let g = n + 2;
@@ -431,6 +438,10 @@ pub fn build(t: &Terrain, cache: &mut Cache, key: VKey, cap: f64, dug: &Dug) -> 
     }
     let mut out = Mesher { m: MeshData::default(), cx, cz };
     let look_at = |x: f64, z: f64| lat.look(x, z);
+    let water = water_mesh(&lat, &hh, x0, z0, c, n, cx, cz);
+    if let Some(m) = dug_mesh {
+        return VChunk { key, centre: [cx, cz], mesh: Some(m), water };
+    }
 
     // the tops: the fewest rectangles of one height and colour
     let mut done = vec![false; n * n];
@@ -541,7 +552,123 @@ pub fn build(t: &Terrain, cache: &mut Cache, key: VKey, cap: f64, dug: &Dug) -> 
             }
         }
     }
-    VChunk { key, centre: [cx, cz], mesh: (!out.m.is_empty()).then_some(out.m) }
+    VChunk { key, centre: [cx, cz], mesh: (!out.m.is_empty()).then_some(out.m), water }
+}
+
+/// The water's level is rounded to the finest cubes (10 cm) whatever the chunk's cubes, so the water is level
+/// across chunks of every size.
+fn water_top(level: f32) -> f64 {
+    (level as f64 / C0).round() * C0
+}
+
+/// The water at rest over a chunk's columns (`hh`: their tops in cubes of `c`, with one more all round): a
+/// column of water wherever the water's level is above the ground, its top merged into rectangles of one level
+/// (at most 16 columns across, so its colour can follow the depth), and its side wherever it stands above what
+/// is next to it (the steps of a river, water over a drop). The colour and the uv (how deep, how fast it runs)
+/// are the terrain's water's, so it looks the same (the water shader's world-water mode).
+#[allow(clippy::too_many_arguments)]
+fn water_mesh(lat: &Lattice, hh: &[i32], x0: f64, z0: f64, c: f64, n: usize, cx: f64, cz: f64) -> Option<MeshData> {
+    let g = n + 2;
+    // each column's water top (metres; NaN where there is none), with one more column all round
+    let mut wt = vec![f64::NAN; g * g];
+    let mut river = vec![false; g * g];
+    for j in 0..g {
+        for i in 0..g {
+            let (x, z) = (x0 + (i as f64 - 0.5) * c, z0 + (j as f64 - 0.5) * c);
+            let lk = lat.look(x, z);
+            if !lk.water.is_nan() {
+                let top = water_top(lk.water);
+                if top > hh[j * g + i] as f64 * c + 1e-6 {
+                    wt[j * g + i] = top;
+                    river[j * g + i] = lk.river;
+                }
+            }
+        }
+    }
+    if (1..=n).all(|j| (1..=n).all(|i| wt[j * g + i].is_nan())) {
+        return None;
+    }
+    let colour = |x: f64, z: f64, level: f64, run: bool| {
+        let depth = (level - lat.height(x, z)).max(0.0) as f32;
+        let lake = level > 0.5;
+        let col = lin3(if lake { crate::meshgen::lake_colour(depth) } else { crate::meshgen::sea_colour(depth) });
+        ([col[0], col[1], col[2], 1.0], [depth, if run { 0.45 } else { 0.0 }])
+    };
+    let mut out = Mesher { m: MeshData::default(), cx, cz };
+    let at = |i: usize, j: usize| (j + 1) * g + i + 1;
+    // the tops
+    let mut done = vec![false; n * n];
+    for j in 0..n {
+        for i in 0..n {
+            let w = wt[at(i, j)];
+            if done[j * n + i] || w.is_nan() {
+                continue;
+            }
+            let same = |a: usize, b: usize| !done[b * n + a] && wt[at(a, b)] == w;
+            let mut i1 = i + 1;
+            while i1 < n && i1 - i < 16 && same(i1, j) {
+                i1 += 1;
+            }
+            let mut j1 = j + 1;
+            'rows: while j1 < n && j1 - j < 16 {
+                for a in i..i1 {
+                    if !same(a, j1) {
+                        break 'rows;
+                    }
+                }
+                j1 += 1;
+            }
+            for b in j..j1 {
+                done[b * n + i..b * n + i1].fill(true);
+            }
+            let (xa, xb, za, zb) = (x0 + i as f64 * c, x0 + i1 as f64 * c, z0 + j as f64 * c, z0 + j1 as f64 * c);
+            let run = river[at(i, j)];
+            let ps = [[xa, w, za], [xa, w, zb], [xb, w, zb], [xb, w, za]];
+            let b0 = out.m.positions.len();
+            let looks = ps.map(|p| colour(p[0], p[2], w, run));
+            for (k, p) in ps.iter().enumerate() {
+                out.m.positions.push([(p[0] - cx) as f32, p[1] as f32, (p[2] - cz) as f32]);
+                out.m.normals.push([0.0, 1.0, 0.0]);
+                out.m.colors.push(looks[k].0);
+                out.m.uvs.push(looks[k].1);
+            }
+            let b0 = b0 as u32;
+            out.m.indices.extend_from_slice(&[b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3]);
+        }
+    }
+    // the sides: where the water stands above what is next to it (water or ground)
+    for (di, dj) in [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)] {
+        let nrm = [di as f32, 0.0, dj as f32];
+        for j in 0..n {
+            for i in 0..n {
+                let w = wt[at(i, j)];
+                if w.is_nan() {
+                    continue;
+                }
+                let (ni, nj) = ((i as i64 + 1 + di) as usize, (j as i64 + 1 + dj) as usize);
+                let next = wt[nj * g + ni];
+                let ground_here = hh[at(i, j)] as f64 * c;
+                let below = if next.is_nan() { hh[nj * g + ni] as f64 * c } else { next };
+                let lo = below.max(ground_here);
+                if lo >= w - 1e-6 {
+                    continue;
+                }
+                let plane_x = x0 + (i as f64 + if di == 1 { 1.0 } else { 0.0 }) * c;
+                let plane_z = z0 + (j as f64 + if dj == 1 { 1.0 } else { 0.0 }) * c;
+                let (xa, xb) = (x0 + i as f64 * c, x0 + (i + 1) as f64 * c);
+                let (za, zb) = (z0 + j as f64 * c, z0 + (j + 1) as f64 * c);
+                let ps = match (di, dj) {
+                    (1, _) => [[plane_x, lo, za], [plane_x, w, za], [plane_x, w, zb], [plane_x, lo, zb]],
+                    (-1, _) => [[plane_x, lo, za], [plane_x, lo, zb], [plane_x, w, zb], [plane_x, w, za]],
+                    (_, 1) => [[xa, lo, plane_z], [xb, lo, plane_z], [xb, w, plane_z], [xa, w, plane_z]],
+                    _ => [[xa, lo, plane_z], [xa, w, plane_z], [xb, w, plane_z], [xb, lo, plane_z]],
+                };
+                let (col, uv) = colour((xa + xb) / 2.0, (za + zb) / 2.0, w, river[at(i, j)]);
+                out.quad(ps, [nrm; 4], col, [[2.0, uv[1]]; 4]);
+            }
+        }
+    }
+    (!out.m.is_empty()).then_some(out.m)
 }
 
 // ── digging ──
@@ -1122,5 +1249,26 @@ mod dig_tests {
         let k = c.chunks[0];
         let b = build(&t, &mut cache, k, Detail::FULL.cap, &dug);
         assert_eq!(b.mesh.map(|m| m.triangle_count()), dug.mesh(&k).map(|m| m.triangle_count()));
+    }
+}
+
+#[cfg(test)]
+mod water_tests {
+    use super::*;
+
+    #[test]
+    fn the_sea_lies_level_over_the_voxel_ground() {
+        let t = Terrain::new();
+        let mut cache = Cache::default();
+        // the beach of the water test: a 20 m chunk reaching into the sea
+        let k = VKey::of(1, -304_617.0 - 18.0, 255_613.0 + 18.0);
+        let ch = build(&t, &mut cache, k, Detail::FULL.cap, &Dug::default());
+        let w = ch.water.expect("the sea");
+        let tops: Vec<f32> = w.positions.iter().zip(&w.normals).filter(|(_, n)| n[1] > 0.5).map(|(p, _)| p[1]).collect();
+        assert!(!tops.is_empty() && tops.iter().all(|&y| y.abs() < 1e-4), "the sea's top at 0 m");
+        assert_eq!(w.positions.len(), w.uvs.len());
+        // inland, no water
+        let (sx, sz) = crate::meshgen::spawn_point();
+        assert!(build(&t, &mut cache, VKey::of(0, sx, sz), Detail::FULL.cap, &Dug::default()).water.is_none());
     }
 }

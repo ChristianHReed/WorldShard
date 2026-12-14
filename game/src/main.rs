@@ -289,6 +289,8 @@ struct Mats {
     terrain: Handle<GroundMaterial>,
     /// the voxel ground (see voxels.rs): back faces culled
     voxel: Handle<GroundMaterial>,
+    /// the water at rest over the voxel ground (the world's water's look, kept where the world's leaves off)
+    vwater: Handle<GroundMaterial>,
     /// the world's water and lava: the terrain's material in a water mode (see haze.wesl)
     water: Handle<GroundMaterial>,
     lava: Handle<GroundMaterial>,
@@ -315,8 +317,9 @@ struct Player {
 #[derive(Resource, Default)]
 struct Streamer {
     chunks: HashMap<NodeKey, Entity>,
-    /// each chunk's land mesh (hidden where the voxel ground covers all of it: see voxels.rs)
+    /// each chunk's land and water meshes (hidden where the voxel ground covers all of it: see voxels.rs)
     land: HashMap<NodeKey, Entity>,
+    water: HashMap<NodeKey, Entity>,
     grass: HashMap<(i64, i64), Option<Entity>>,
     ready: bool,
     /// (tiled loading) the chunks wanted, those in view first, and how many are in view; worked out again only
@@ -662,6 +665,7 @@ fn setup(
             } },
         }),
         water: ground_materials.add(water_material(true)),
+        vwater: ground_materials.add(water_material(true)),
         lava: ground_materials.add(water_material(false)),
         plants: materials.add(StandardMaterial {
             base_color: Color::WHITE,
@@ -1310,10 +1314,13 @@ fn stream_world(
         }
         let c = meshgen::build_chunk(t, *k);
         let e = spawn_anchored(&mut commands, &mut assets, Anchor { x: c.origin[0], y: 0.0, z: c.origin[1] }, Vec::new());
-        for (m, mat) in [(c.water, &mats.water), (c.lava, &mats.lava)] {
+        for (m, mat, is_water) in [(c.water, &mats.water, true), (c.lava, &mats.lava, false)] {
             if let Some(m) = m.filter(|m| !m.is_empty()) {
                 let (mesh, aabb) = to_mesh(m);
-                commands.spawn((Mesh3d(assets.add(mesh)), MeshMaterial3d(mat.clone()), aabb, NotShadowCaster, ChildOf(e)));
+                let id = commands.spawn((Mesh3d(assets.add(mesh)), MeshMaterial3d(mat.clone()), aabb, NotShadowCaster, ChildOf(e))).id();
+                if is_water {
+                    st.water.insert(*k, id);
+                }
             }
         }
         if let Some(m) = c.terrain {
@@ -1340,6 +1347,7 @@ fn stream_world(
             commands.entity(e).despawn();
         }
         st.land.remove(&k);
+        st.water.remove(&k);
     }
 
     // grass tufts close to the player (not when flying)
@@ -1964,11 +1972,21 @@ fn sky_and_light(
     if let Some(mut ext) = ground_materials.get(&mats.ground).map(|g| g.extension.clone()) {
         ext.u.sky = { let z = lin(rgb(s.sky_col)) * 0.72; Vec4::new(z.x, z.y, z.z, 1.0) };
         ext.u.waves = wz.wave_rect.map_or(Vec4::ZERO, |r| Vec4::new((r[0] - pl.x) as f32, (r[1] - pl.z) as f32, (r[2] - pl.x) as f32, (r[3] - pl.z) as f32));
-        for (h, mode, keep) in [(&mats.water, 2.0, 0.0), (&mats.lava, 3.0, 0.0), (&wm.voxel, 1.0, 1.0), (&wm.waves, 4.0, 1.0), (&wm.lava, 3.0, 1.0), (&wm.rock, 0.0, 1.0)] {
+        // (the world's water leaves out the voxel ground's square, flag 2; the voxel ground's water draws there)
+        for (h, mode, keep, flag) in [
+            (&mats.water, 2.0, 0.0, 2.0),
+            (&mats.vwater, 2.0, 0.0, 1.0),
+            (&mats.lava, 3.0, 0.0, 0.0),
+            (&wm.voxel, 1.0, 1.0, 0.0),
+            (&wm.waves, 4.0, 1.0, 0.0),
+            (&wm.lava, 3.0, 1.0, 0.0),
+            (&wm.rock, 0.0, 1.0, 0.0),
+        ] {
             if let Some(mut m) = ground_materials.get_mut(h) {
                 m.extension = ext.clone();
                 m.extension.u.holes_n.y = keep;
                 m.extension.u.holes_n.z = mode;
+                m.extension.u.holes_n.w = flag;
             }
         }
     }

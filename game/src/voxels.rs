@@ -6,9 +6,13 @@
 //! reaches into it skips the square as it draws. Until then the voxel chunks wait hidden, so the ground never
 //! shows a hole or two grounds at once. Flying high, the voxel ground goes and the smooth land is drawn
 //! everywhere. `?vox=0` in the page address turns it off.
+//!
+//! (2026-12-14, stage 2) The water at rest (the sea, lakes and rivers) is drawn with the voxel ground too, in
+//! columns over it, and the world's flat water leaves the square out as the land does.
 
 use std::collections::{HashMap, HashSet};
 
+use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use worldshard::meshgen;
@@ -112,6 +116,10 @@ pub fn stream_voxels(
             let (mesh, aabb) = to_mesh(m);
             commands.spawn((Mesh3d(assets.add(mesh)), MeshMaterial3d(mats.voxel.clone()), aabb, ChildOf(e)));
         }
+        if let Some(m) = ch.water {
+            let (mesh, aabb) = to_mesh(m);
+            commands.spawn((Mesh3d(assets.add(mesh)), MeshMaterial3d(mats.vwater.clone()), aabb, NotShadowCaster, ChildOf(e)));
+        }
         vg.chunks.insert(*k, e);
         vg.tris.insert(*k, tris);
         changed = true;
@@ -152,7 +160,7 @@ pub fn stream_voxels(
         }
     }
     // (the smooth land's chunks come and go too, so this is looked at every frame)
-    for (k, &e) in &st.land {
+    for (k, &e) in st.land.iter().chain(st.water.iter()) {
         let (x0, z0) = k.corner();
         let s = k.size();
         let hide = vg.active.is_some_and(|r| inside(&r, x0, z0, x0 + s, z0 + s));

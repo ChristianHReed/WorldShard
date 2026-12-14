@@ -93,7 +93,7 @@ pub fn sea_colour(depth: f32) -> [f32; 3] {
     mix3(c, [0.93, 0.97, 0.96], (1.0 - sm(0.1, 0.9, depth as f64) as f32) * 0.65)
 }
 
-fn lake_colour(depth: f32) -> [f32; 3] {
+pub fn lake_colour(depth: f32) -> [f32; 3] {
     let c = mix3([0.45, 0.80, 0.70], [0.12, 0.45, 0.50], sm(0.0, 10.0, depth as f64) as f32);
     mix3(c, [0.90, 0.95, 0.90], (1.0 - sm(0.1, 0.7, depth as f64) as f32) * 0.5)
 }
