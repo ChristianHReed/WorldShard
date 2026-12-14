@@ -47,6 +47,7 @@ use breaking::{BreakMode, Breakage, PropPart, TexSamples};
 
 mod water;
 mod voxels;
+mod voxprops;
 
 // Pulled in only to switch on browser randomness for Bevy's dependencies.
 #[cfg(target_arch = "wasm32")]
@@ -547,6 +548,7 @@ fn main() {
         .insert_resource(TouchState::default())
         .insert_resource(Streamer::default())
         .init_resource::<voxels::VoxGround>()
+        .init_resource::<voxprops::VoxProps>()
         .init_resource::<water::WaterZone>()
         .insert_resource(Plants::default())
         .insert_resource(TexSamples::default())
@@ -568,7 +570,7 @@ fn main() {
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (move_player, stream_world, voxels::stream_voxels, stream_plants, place_relative, sky_and_light, update_hud, autosave, hide_loader).chain(),
+            (move_player, stream_world, voxels::stream_voxels, stream_plants, voxprops::voxprop_lod, place_relative, sky_and_light, update_hud, autosave, hide_loader).chain(),
         )
         .add_systems(Update, (apply_settings, web_bridge).before(move_player))
         .add_systems(Update, show_city_pieces.after(stream_plants))
@@ -1545,20 +1547,7 @@ fn plant_material(
     if let Some(h) = cache.get(&(part, tint)) {
         return h.clone();
     }
-    let foliage = matches!(part, "Leaves" | "Needles" | "Plant");
-    let c = match (part, tint) {
-        (_, Tint::Dark) if foliage => [0.62, 0.74, 0.64],
-        (_, Tint::Swamp) if foliage => [0.85, 0.88, 0.66],
-        (_, Tint::Dry) if foliage => [1.0, 0.95, 0.7],
-        ("Stone", Tint::Desert) => [1.0, 0.88, 0.72],
-        ("Plaster", Tint::Dry) => [1.0, 0.95, 0.86],
-        ("Plaster", Tint::Desert) => [1.0, 0.9, 0.78],
-        ("Plaster", Tint::Dark) => [0.93, 0.95, 0.99],
-        ("Roof", Tint::Dry) => [0.94, 0.9, 0.84],
-        ("Roof", Tint::Desert) => [1.0, 0.9, 0.8],
-        ("Roof", Tint::Dark) => [0.86, 0.89, 0.95],
-        _ => [1.0, 1.0, 1.0],
-    };
+    let c = meshgen::tint_factor(part, tint);
     let rough = match part {
         "Leaves" | "Needles" => 0.8,
         "Plant" | "Fungus" | "Fruit" => 0.7,
@@ -1605,6 +1594,7 @@ fn spawn_models(
     placements: &[Placement],
     cast_shadows: bool,
     cell: Option<(i64, i64)>,
+    mut vox: Option<&mut voxprops::VoxProps>,
 ) -> Entity {
     let parent = commands.spawn((anchor, Transform::default(), Visibility::default())).id();
     for (index, p) in placements.iter().enumerate() {
@@ -1614,6 +1604,23 @@ fn spawn_models(
         let info = &MODELS[p.model as usize];
         let Some(handles) = &ma.parts[p.model as usize] else { continue };
         let tf = Transform { translation: Vec3::from_array(p.pos), rotation: Quat::from_rotation_y(p.rot), scale: Vec3::splat(p.scale) };
+        // trees, bushes, boulders, buildings and the farm's things: one entity drawing the voxel build, in 80 cm
+        // cubes to start with (voxprops.rs makes it finer as the player comes near)
+        if let (Some(vp), Some(data)) = (vox.as_deref_mut(), ma.data[p.model as usize].as_ref()) {
+            if worldshard::voxbuild::is_build(p.model) {
+                let lod = worldshard::voxbuild::LODS.len() as u8 - 1;
+                let (h, aabb) = vp.mesh(meshes, data, p.model, lod, p.tint);
+                let mat = vp.material(materials);
+                let mut e = commands.spawn((Mesh3d(h), MeshMaterial3d(mat), tf, aabb, ChildOf(parent), voxprops::VoxProp { model: p.model, tint: p.tint, lod }));
+                if !cast_shadows {
+                    e.insert(NotShadowCaster);
+                }
+                if let Some(cell) = cell {
+                    e.insert(PropPart { cell, index: index as u32 });
+                }
+                continue;
+            }
+        }
         for (k, &part) in info.parts.iter().enumerate() {
             let mat = plant_material(cache, materials, part, p.tint);
             let mut e = commands.spawn((Mesh3d(handles[k].clone()), MeshMaterial3d(mat), tf, ChildOf(parent)));
@@ -1651,7 +1658,9 @@ fn stream_plants(
     mut pt: ResMut<Plants>,
     win: Query<&Window, With<bevy::window::PrimaryWindow>>,
     bk: Res<Breakage>,
+    mut vp: ResMut<voxprops::VoxProps>,
 ) {
+    let vox_on = vp.on(&q);
     let t = &w.0;
     let first = !pt.ready;
     // ground dug since last time: the small plants over it go
@@ -1708,7 +1717,7 @@ fn stream_plants(
             }
         }
         let (x, z) = ((c.0 as f64 + 0.5) * PROP_CELL, (c.1 as f64 + 0.5) * PROP_CELL);
-        let e = spawn_models(&mut commands, &mut meshes, &mut materials, &mut pt.materials, &ma, &mats.plants, &kinds.0, Anchor { x, y: 0.0, z }, pl_list, true, Some(c));
+        let e = spawn_models(&mut commands, &mut meshes, &mut materials, &mut pt.materials, &ma, &mats.plants, &kinds.0, Anchor { x, y: 0.0, z }, pl_list, true, Some(c), vox_on.then_some(&mut *vp));
         pt.near.insert(c, e);
         budget -= 1;
     }
@@ -1776,7 +1785,7 @@ fn stream_plants(
         }
         let e = (!list.is_empty()).then(|| {
             let (x, z) = ((c.0 as f64 + 0.5) * DETAIL_CELL, (c.1 as f64 + 0.5) * DETAIL_CELL);
-            spawn_models(&mut commands, &mut meshes, &mut materials, &mut pt.materials, &ma, &mats.plants, &kinds.0, Anchor { x, y: 0.0, z }, &list, false, None)
+            spawn_models(&mut commands, &mut meshes, &mut materials, &mut pt.materials, &ma, &mats.plants, &kinds.0, Anchor { x, y: 0.0, z }, &list, false, None, None)
         });
         pt.detail.insert(c, e);
         budget -= 1;
