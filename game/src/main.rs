@@ -50,6 +50,7 @@ mod voxels;
 mod voxprops;
 mod editor;
 mod livetiles;
+mod workbench;
 
 // Pulled in only to switch on browser randomness for Bevy's dependencies.
 #[cfg(target_arch = "wasm32")]
@@ -578,6 +579,7 @@ fn main() {
         .init_resource::<voxprops::VoxProps>()
         .init_resource::<editor::Editor>()
         .init_resource::<livetiles::LiveTiles>()
+        .init_resource::<workbench::Workbench>()
         .init_resource::<water::WaterZone>()
         .insert_resource(Plants::default())
         .insert_resource(TexSamples::default())
@@ -599,7 +601,7 @@ fn main() {
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (move_player, livetiles::live_tiles, editor::editor_update, stream_world, voxels::stream_voxels, stream_plants, voxprops::voxprop_lod, place_relative, sky_and_light, update_hud, autosave, hide_loader).chain(),
+            (move_player, livetiles::live_tiles, editor::editor_update, workbench::workbench_update, stream_world, voxels::stream_voxels, stream_plants, voxprops::voxprop_assets, voxprops::voxprop_lod, place_relative, sky_and_light, update_hud, autosave, hide_loader).chain(),
         )
         .add_systems(Update, (apply_settings, web_bridge).before(move_player))
         .add_systems(Update, show_city_pieces.after(stream_plants))

@@ -47,6 +47,8 @@ pub struct Editor {
     strength: f64,
     /// one finger (or the left button) paints, rather than turning the camera
     pub paint_mode: bool,
+    /// the workbench is open (its tools take the presses, not the brushes)
+    pub bench: bool,
     /// the touch (or `u64::MAX` the mouse) painting now
     pub pointer: Option<u64>,
     since_dab: f64,
@@ -238,7 +240,7 @@ pub fn editor_update(
     let width = windows.iter().next().map(|w| w.width()).unwrap_or(800.0);
     let ui_busy = ui.iter().any(|i| *i != Interaction::None);
     let mut at: Option<(Vec2, f64)> = None;
-    if ed.paint_mode && ed.brush.is_some() && ed.playtest.is_none() {
+    if ed.paint_mode && ed.brush.is_some() && ed.playtest.is_none() && !ed.bench {
         if mouse.just_pressed(MouseButton::Left) && !ui_busy {
             ed.pointer = Some(u64::MAX);
         }

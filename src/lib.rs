@@ -20,5 +20,6 @@ pub mod sky;
 pub mod voxel;
 pub mod voxbuild;
 pub mod voxground;
+pub mod workbench;
 pub mod world;
 pub mod worldgen;

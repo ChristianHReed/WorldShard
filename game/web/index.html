@@ -353,6 +353,7 @@
     border: 1px solid rgba(242,234,214,.35); border-radius: 5px; padding: 5px 7px; cursor: pointer; }
   #editor button.on { background: rgba(216,184,120,.45); border-color: #d8b878; }
   #editor input[type=range] { flex: 1; accent-color: #d8b878; }
+  #editor.collapsed > :not(.ed-title) { display: none; }
   #editor .ed-status { font-size: 11px; opacity: .75; margin-top: 4px; word-break: break-word; }
   #editor .ed-title { letter-spacing: .1em; font-size: 12px; opacity: .8; display: flex; justify-content: space-between; }
   #map-tiles { margin-bottom: 10px; padding: 8px; border: 1px solid rgba(216,184,120,.6); border-radius: 6px; }
@@ -367,6 +368,19 @@
   <div class="ed-title"><span>EDITOR</span><button id="ed-hide" title="Hide the panel">–</button></div>
   <div class="ed-row"><button id="ed-tiles" title="Pick the 200 m tiles to edit on the map">Tiles…</button><button id="ed-go" title="Fly over the tiles picked">Go</button>
     <button id="ed-paint" title="On: a finger on the right (or the left button) paints. Off: it turns the view">Paint</button></div>
+  <div class="ed-row"><button id="ed-bench" title="An empty plot apart from the world, to make builds in 10 cm cubes">Workbench</button></div>
+  <div id="bench-rows" hidden>
+    <div class="ed-row" id="wb-tools"></div>
+    <div class="ed-row"><button id="wb-shape">Cube</button><button id="wb-mirror" title="The other side of the middle too">Mirror: off</button><input type="color" id="wb-colour" value="#8c6b4d" title="The colour added and painted"></div>
+    <div class="ed-row">Size <input id="wb-size" type="range" min="1" max="32" step="1" value="1"><span id="wb-size-v"></span></div>
+    <div class="ed-row"><button id="wb-undo">Undo</button><button id="wb-redo">Redo</button><button id="wb-clear">Clear</button></div>
+    <div class="ed-row"><select id="wb-model"></select><button id="wb-load" title="Put this model on the plot as cubes, to start from">Start from it</button></div>
+    <div class="ed-row">Takes the place of <select id="wb-replaces"></select></div>
+    <div class="ed-row">Made of <select id="wb-stuff"></select><label><input type="checkbox" id="wb-sway"> sways</label></div>
+    <div class="ed-row"><button id="wb-save" title="Save the build as an asset on main">Save as asset…</button><button id="wb-lib" title="The assets saved on main">Library…</button></div>
+    <div class="ed-row" id="wb-lib-row" hidden><select id="wb-lib-list"></select><button id="wb-open">Open</button></div>
+  </div>
+  <div id="terrain-rows">
   <div class="ed-row" id="ed-brushes"></div>
   <div class="ed-row" id="ed-ground-row"><select id="ed-ground"></select></div>
   <div class="ed-row" id="ed-model-row"><select id="ed-model"><option value="0">(loading the list…)</option></select></div>
@@ -374,7 +388,9 @@
   <div class="ed-row">Strength <input id="ed-strength" type="range" min="0.05" max="1" step="0.05"><span id="ed-strength-v"></span></div>
   <div class="ed-row"><button id="ed-undo">Undo</button><button id="ed-redo">Redo</button><button id="ed-play">Playtest</button></div>
   <div class="ed-row"><button id="ed-save" title="Keep a draft on this device">Save draft</button><button id="ed-discard" title="Throw the draft away: back to the tiles as they are on main">Discard</button></div>
-  <div class="ed-row"><button id="ed-publish" title="Write the tiles picked into the live world">Save and replace on main</button><button id="ed-token" title="The GitHub token this device saves with">Token…</button></div>
+  <div class="ed-row"><button id="ed-publish" title="Write the tiles picked into the live world">Save and replace on main</button></div>
+  </div>
+  <div class="ed-row"><button id="ed-token" title="The GitHub token this device saves with">Token…</button></div>
   <div class="ed-status" id="ed-status"></div>
 </div>
 <div id="loading"><h1>WORLDSHARD</h1><p id="loading-msg">Building the world…</p><button id="loading-log" hidden>Problem log</button></div>
@@ -1329,6 +1345,29 @@
     }, 700);
   }
 
+  // --- assets from the workbench that take the place of models (data/assets/ on main): fetched once and handed
+  // over in window.wsAssetsQueue (game/src/voxprops.rs). ?assets=0 leaves them out. ---
+  window.wsAssetsQueue = [];
+  if (new URLSearchParams(location.search).get("assets") !== "0") {
+    const RAW = "https://raw.githubusercontent.com/ChristianHReed/WorldShard/main/data/assets/";
+    const unpack = async (buf) => {
+      const u = new Uint8Array(buf);
+      if (u[0] !== 0x1f || u[1] !== 0x8b) return u;
+      return new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
+    };
+    fetch(RAW + "index.json", { cache: "no-cache" })
+      .then((r) => (r.ok ? r.json() : { assets: [] }))
+      .then((j) => {
+        const list = (j.assets || []).filter((a) => a[2] >= 0);
+        window.wsAssetsListed = list.length;
+        for (const a of list) {
+          fetch(RAW + `${a[0]}.wsas.gz`, { cache: "no-cache" }).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status))).then(unpack)
+            .then((u) => window.wsAssetsQueue.push(u)).catch(() => {});
+        }
+      })
+      .catch(() => {});
+  }
+
   // --- the editor (?editor=1; see game/src/editor.rs): the panel's settings go to the game as one line in
   // localStorage["worldshard-editor"]; the map picks the 200 m tiles ---
   const EDITOR = new URLSearchParams(location.search).get("editor") === "1";
@@ -1394,7 +1433,8 @@
   // data/tiles/<tx>_<tz>.wste.gz (gone if it is back to as generated) and the list data/tiles/index.json
   const GH = "https://api.github.com/repos/ChristianHReed/WorldShard";
   async function gh(path, opts = {}) {
-    const headers = { Authorization: `Bearer ${tokenGet()}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" };
+    const headers = { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" };
+    if (tokenGet()) headers.Authorization = `Bearer ${tokenGet()}`;
     if (opts.body) headers["Content-Type"] = "application/json";
     const r = await fetch(GH + path, { ...opts, headers, cache: "no-store" });
     if (!r.ok) { let m = ""; try { m = (await r.json()).message || ""; } catch {} const e = new Error(`${r.status} ${m}`.trim()); e.status = r.status; throw e; }
@@ -1402,46 +1442,72 @@
   }
   const toB64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
   const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-  async function publishTiles(req, note) {
+  // one commit to main: `prepare(readJson)` gives the tree's changes and the message for main as it is now
+  // (or null: nothing to do); if main moves on meanwhile, it starts again from the new main
+  async function commitToMain(prepare, note) {
     for (let attempt = 0; ; attempt++) {
       note("reading main…");
       const head = (await gh("/git/ref/heads/main")).object.sha;
       const base = (await gh(`/git/commits/${head}`)).tree.sha;
-      let index = { version: 1, tiles: [] };
+      const readJson = async (path, empty) => {
+        try { const f = await gh(`/contents/${path}?ref=${head}`); return JSON.parse(new TextDecoder().decode(fromB64(f.content.replace(/\s/g, "")))); }
+        catch (e) { if (e.status === 404) return empty; throw e; }
+      };
+      const plan = await prepare(readJson);
+      if (!plan) return null;
+      note("committing…");
+      const nt = await gh("/git/trees", { method: "POST", body: JSON.stringify({ base_tree: base, tree: plan.tree }) });
+      const nc = await gh("/git/commits", { method: "POST", body: JSON.stringify({ message: plan.message, tree: nt.sha, parents: [head] }) });
       try {
-        const f = await gh(`/contents/data/tiles/index.json?ref=${head}`);
-        index = JSON.parse(new TextDecoder().decode(fromB64(f.content.replace(/\s/g, ""))));
-      } catch (e) { if (e.status !== 404) throw e; }
+        await gh("/git/refs/heads/main", { method: "PATCH", body: JSON.stringify({ sha: nc.sha, force: false }) });
+        return { sha: nc.sha, ...plan.result };
+      } catch (e) {
+        if (e.status !== 422 || attempt >= 2) throw e;
+      }
+    }
+  }
+  const gzBlob = async (u8) => (await gh("/git/blobs", { method: "POST", body: JSON.stringify({ content: toB64(await zip(u8, new CompressionStream("gzip"))), encoding: "base64" }) })).sha;
+  async function publishTiles(req, note) {
+    const res = await commitToMain(async (readJson) => {
+      const index = await readJson("data/tiles/index.json", { version: 1, tiles: [] });
       const list = new Map((index.tiles || []).map((t) => [t[0] + "," + t[1], t]));
       const tree = [], names = [];
       for (const t of req.tiles) {
         const key = t.tx + "," + t.tz, path = `data/tiles/${t.tx}_${t.tz}.wste.gz`;
         if (t.data) {
           note(`sending ${t.name}…`);
-          const gz = await zip(fromB64(t.data), new CompressionStream("gzip"));
-          const blob = await gh("/git/blobs", { method: "POST", body: JSON.stringify({ content: toB64(gz), encoding: "base64" }) });
-          tree.push({ path, mode: "100644", type: "blob", sha: blob.sha });
+          tree.push({ path, mode: "100644", type: "blob", sha: await gzBlob(fromB64(t.data)) });
           list.set(key, [t.tx, t.tz, t.name]); names.push(t.name);
         } else if (list.has(key)) {
           tree.push({ path, mode: "100644", type: "blob", sha: null });
           list.delete(key); names.push(`${t.name} (back to as generated)`);
         }
       }
-      if (!tree.length) return { nothing: true };
+      if (!tree.length) return null;
       const rows = [...list.values()].sort((a, b) => a[1] - b[1] || a[0] - b[0]).map((t) => JSON.stringify(t));
       tree.push({ path: "data/tiles/index.json", mode: "100644", type: "blob", content: `{"version": 1, "tiles": [\n${rows.join(",\n")}\n]}\n` });
-      note("committing…");
-      const nt = await gh("/git/trees", { method: "POST", body: JSON.stringify({ base_tree: base, tree }) });
-      const message = `Editor: replace ${names.length} tile${names.length > 1 ? "s" : ""}\n\n${names.join("\n")}\n`;
-      const nc = await gh("/git/commits", { method: "POST", body: JSON.stringify({ message, tree: nt.sha, parents: [head] }) });
-      try {
-        await gh("/git/refs/heads/main", { method: "PATCH", body: JSON.stringify({ sha: nc.sha, force: false }) });
-        return { sha: nc.sha, names };
-      } catch (e) {
-        // (main moved on meanwhile: start again from the new main)
-        if (e.status !== 422 || attempt >= 2) throw e;
-      }
-    }
+      return { tree, message: `Editor: replace ${names.length} tile${names.length > 1 ? "s" : ""}\n\n${names.join("\n")}\n`, result: { names } };
+    }, note);
+    return res || { nothing: true };
+  }
+  // an asset from the workbench: data/assets/<slug>.wsas.gz and the list data/assets/index.json ([slug, name,
+  // the model it takes the place of or -1, what it is made of, sways 0/1]); only one asset takes a model's place
+  const slugOf = (name) => (name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "build").slice(0, 60);
+  async function publishAsset(info, bytes, note) {
+    return commitToMain(async (readJson) => {
+      const index = await readJson("data/assets/index.json", { version: 1, assets: [] });
+      const slug = slugOf(info.name);
+      note(`sending ${info.name}…`);
+      const sha = await gzBlob(bytes);
+      const rows = (index.assets || []).filter((a) => a[0] !== slug).map((a) => (info.replaces >= 0 && a[2] === info.replaces ? [a[0], a[1], -1, a[3], a[4]] : a));
+      rows.push([slug, info.name, info.replaces, info.stuff, info.sway ? 1 : 0]);
+      rows.sort((a, b) => (a[0] < b[0] ? -1 : 1));
+      const tree = [
+        { path: `data/assets/${slug}.wsas.gz`, mode: "100644", type: "blob", sha },
+        { path: "data/assets/index.json", mode: "100644", type: "blob", content: `{"version": 1, "assets": [\n${rows.map((r) => JSON.stringify(r)).join(",\n")}\n]}\n` },
+      ];
+      return { tree, message: `Workbench: save the asset ${info.name}\n`, result: { slug } };
+    }, note);
   }
   if (EDITOR) {
     const panel = document.getElementById("editor");
@@ -1471,6 +1537,11 @@
         sel.appendChild(o);
       }
       sel.value = String(ed.model);
+      // (the workbench's lists too: start from a model; take a model's place)
+      const wm = $("wb-model"), wr = $("wb-replaces");
+      wm.innerHTML = sel.innerHTML;
+      wr.innerHTML = '<option value="-1">nothing</option>' + sel.innerHTML;
+      wm.value = String(wb.model); wr.value = String(wb.replaces);
     }, 500);
     $("ed-size").value = ed.size; $("ed-strength").value = ed.strength;
     $("ed-size").oninput = (e) => { ed.size = Number(e.target.value); edShow(); edSend(); };
@@ -1496,7 +1567,7 @@
       edSend("publish"); ed.pubWait = ed.cmd; pubNote("getting the tiles ready…");
     };
     $("ed-go").onclick = () => { if (!ed.tiles.length) { toast("Pick tiles first (Tiles…)."); return; } edSend("go"); };
-    $("ed-hide").onclick = () => { const rows = panel.querySelectorAll(".ed-row, .ed-status"); const hide = !rows[0].hidden; rows.forEach((r) => (r.hidden = hide)); };
+    $("ed-hide").onclick = () => panel.classList.toggle("collapsed");
     $("ed-tiles").onclick = () => { ed.picking = true; openMap(); $("map-tiles").hidden = false; edTilesText(); };
     $("map-tiles-edit").onclick = () => { ed.picking = false; $("map-tiles").hidden = true; closeMap(); edSend("go"); };
     $("map-tiles-clear").onclick = () => { ed.tiles = []; edTilesText(); edSend(); redraw(); };
@@ -1521,6 +1592,115 @@
       $("ed-token").textContent = tokenGet() ? "Token ✓" : "Token…";
       $("ed-play").classList.toggle("on", ed.playing);
     }
+    // --- the workbench (game/src/workbench.rs): its settings in localStorage["worldshard-bench"] ---
+    const wb = { on: false, tool: "add", shape: "cube", size: 1, colour: "8c6b4d", mirror: false, model: 0, name: "", replaces: -1, stuff: 0, sway: false, cmd: "", n: 0, wait: "" };
+    const wbSend = (cmd) => {
+      if (cmd) { wb.n += 1; wb.cmd = `${cmd}:${Date.now()}-${wb.n}`; }
+      const clean = (v) => String(v).replace(/[|=;\n]/g, " ");
+      const line = [`tool=${wb.tool}`, `shape=${wb.shape}`, `size=${wb.size}`, `colour=${wb.colour}`, `mirror=${wb.mirror ? 1 : 0}`, `model=${wb.model}`,
+        `name=${clean(wb.name)}`, `replaces=${wb.replaces}`, `stuff=${wb.stuff}`, `sway=${wb.sway ? 1 : 0}`, `cmd=${wb.cmd}`].join("|");
+      try { localStorage.setItem("worldshard-bench", line); } catch {}
+    };
+    const wbTools = [["add", "Add"], ["remove", "Remove"], ["paint", "Paint"], ["pick", "Pick colour"], ["box", "Box"], ["fill", "Fill colour"]];
+    for (const [k, label] of wbTools) {
+      const b = document.createElement("button"); b.textContent = label; b.dataset.k = k;
+      b.onclick = () => { wb.tool = k; wbShow(); wbSend(); };
+      $("wb-tools").appendChild(b);
+    }
+    ["Wood", "Stone", "Plant", "Soil", "Metal"].forEach((g, i) => { const o = document.createElement("option"); o.value = i; o.textContent = g; $("wb-stuff").appendChild(o); });
+    $("wb-shape").onclick = () => { wb.shape = wb.shape === "cube" ? "ball" : "cube"; wbShow(); wbSend(); };
+    $("wb-mirror").onclick = () => { wb.mirror = !wb.mirror; wbShow(); wbSend(); };
+    $("wb-colour").oninput = (e) => { wb.colour = e.target.value.slice(1); wbSend(); };
+    $("wb-size").oninput = (e) => { wb.size = Number(e.target.value); wbShow(); wbSend(); };
+    $("wb-model").onchange = (e) => { wb.model = Number(e.target.value); wbSend(); };
+    $("wb-replaces").onchange = (e) => { wb.replaces = Number(e.target.value); wbSend(); };
+    $("wb-stuff").onchange = (e) => { wb.stuff = Number(e.target.value); wbSend(); };
+    $("wb-sway").onchange = (e) => { wb.sway = e.target.checked; wbSend(); };
+    $("wb-undo").onclick = () => wbSend("undo");
+    $("wb-redo").onclick = () => wbSend("redo");
+    $("wb-clear").onclick = () => { if (confirm("Clear the plot? (Undo brings it back.)")) wbSend("clear"); };
+    $("wb-load").onclick = () => wbSend("load");
+    $("ed-bench").onclick = () => { wb.on = !wb.on; wbShow(); wbSend(wb.on ? "open" : "close"); if (!wb.on) pubNote(""); };
+    $("wb-save").onclick = () => {
+      if (!tokenGet()) { toast("Paste a GitHub token first (Token…)."); return; }
+      const name = prompt("The asset's name:", wb.name || "");
+      if (name === null || !name.trim()) return;
+      wb.name = name.trim().slice(0, 80);
+      const what = wb.replaces >= 0 ? ` It takes the place of ${$("wb-replaces").selectedOptions[0].textContent} everywhere in the game.` : "";
+      if (!confirm(`Save "${wb.name}" on main?${what}`)) return;
+      wbSend("save"); wb.wait = wb.cmd; pubNote("getting the build ready…");
+    };
+    setInterval(async () => {
+      if (!wb.wait) return;
+      const out = window.wsBenchOut;
+      if (typeof out !== "string") return;
+      const nl = out.indexOf("\n");
+      if (out.slice(0, nl) !== wb.wait) return;
+      wb.wait = "";
+      try {
+        const res = await publishAsset({ name: wb.name, replaces: wb.replaces, stuff: wb.stuff, sway: wb.sway }, fromB64(out.slice(nl + 1)), pubNote);
+        pubNote(`saved ${wb.name} on main (${res.sha.slice(0, 7)})`);
+      } catch (e) {
+        pubNote(e.status === 401 || e.status === 403 || e.status === 404 ? `GitHub refused the token (${e.status})` : `not saved: ${e.message || e}`);
+      }
+    }, 300);
+    // the library: the assets on main (read through GitHub's API, so it is up to date at once)
+    let libFiles = new Map();
+    $("wb-lib").onclick = async () => {
+      $("wb-lib-row").hidden = false;
+      const sel = $("wb-lib-list");
+      sel.innerHTML = "<option>(reading…)</option>";
+      try {
+        const files = await gh("/contents/data/assets");
+        libFiles = new Map(files.filter((f) => f.name.endsWith(".wsas.gz")).map((f) => [f.name.replace(/\.wsas\.gz$/, ""), f.sha]));
+        let names = new Map();
+        try { const f = await gh("/contents/data/assets/index.json"); names = new Map(JSON.parse(new TextDecoder().decode(fromB64(f.content.replace(/\s/g, "")))).assets.map((a) => [a[0], a[1]])); } catch {}
+        sel.innerHTML = "";
+        for (const slug of [...libFiles.keys()].sort()) { const o = document.createElement("option"); o.value = slug; o.textContent = names.get(slug) || slug; sel.appendChild(o); }
+        if (!libFiles.size) sel.innerHTML = "<option>(no assets yet)</option>";
+      } catch (e) { sel.innerHTML = `<option>${e.status === 404 ? "(no assets yet)" : "(could not read: " + e.status + ")"}</option>`; }
+    };
+    $("wb-open").onclick = async () => {
+      const sha = libFiles.get($("wb-lib-list").value);
+      if (!sha) return;
+      try {
+        pubNote("opening…");
+        const blob = await gh(`/git/blobs/${sha}`);
+        const u = fromB64(blob.content.replace(/\s/g, ""));
+        const raw = u[0] === 0x1f && u[1] === 0x8b ? await zip(u, new DecompressionStream("gzip")) : u;
+        window.wsBenchIn = [raw];
+        wbSend("openasset");
+        pubNote("");
+      } catch (e) { pubNote(`could not open it: ${e.message || e}`); }
+    };
+    function wbShow() {
+      $("bench-rows").hidden = !wb.on;
+      $("terrain-rows").hidden = wb.on;
+      $("ed-bench").classList.toggle("on", wb.on);
+      $("ed-bench").textContent = wb.on ? "Back to the world" : "Workbench";
+      for (const b of $("wb-tools").children) b.classList.toggle("on", b.dataset.k === wb.tool);
+      $("wb-shape").textContent = wb.shape === "cube" ? "Shape: cube" : "Shape: ball";
+      $("wb-mirror").textContent = wb.mirror ? "Mirror: on" : "Mirror: off";
+      $("wb-mirror").classList.toggle("on", wb.mirror);
+      $("wb-size-v").textContent = `${wb.size} (${(wb.size * 0.1).toFixed(1)} m)`;
+    }
+    // what the workbench says (a picked colour, or a loaded asset's name and settings) comes back to the panel
+    let wbSeen = "";
+    setInterval(() => {
+      const st = String(window.wsBench || "");
+      if (st === wbSeen) return;
+      wbSeen = st;
+      const parts = st.split("|");
+      const kv = Object.fromEntries(parts.slice(1).filter((p) => p.includes("=")).map((p) => [p.slice(0, p.indexOf("=")), p.slice(p.indexOf("=") + 1)]));
+      if (kv.colour && kv.colour !== wb.colour) { wb.colour = kv.colour; $("wb-colour").value = "#" + kv.colour; }
+      if (kv.name !== undefined && kv.name !== wb.name) wb.name = kv.name;
+      if (kv.replaces !== undefined && Number(kv.replaces) !== wb.replaces) { wb.replaces = Number(kv.replaces); $("wb-replaces").value = String(wb.replaces); }
+      if (kv.stuff !== undefined && Number(kv.stuff) !== wb.stuff) { wb.stuff = Number(kv.stuff); $("wb-stuff").value = String(wb.stuff); }
+      if (kv.sway !== undefined && (kv.sway === "1") !== wb.sway) { wb.sway = kv.sway === "1"; $("wb-sway").checked = wb.sway; }
+      if (parts[0] === "on") pubNote(`workbench · ${kv.cubes || 0} cubes${wb.name ? " · " + wb.name : ""}${parts[parts.length - 1] && !parts[parts.length - 1].includes("=") ? " · " + parts[parts.length - 1] : ""}`);
+    }, 400);
+    wbShow(); wbSend();
+
     edShow(); edSend();
     // the draft: kept gzipped in IndexedDB (a draft can be many megabytes); the game hands it over in
     // window.wsEditorDraftOut and reads it back from window.wsEditorDraftIn

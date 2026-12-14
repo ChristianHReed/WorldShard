@@ -69,7 +69,7 @@ pub struct VoxBuild {
     pub cells: Vec<u32>,
 }
 
-fn pack(srgb: [f32; 3]) -> u32 {
+pub fn pack(srgb: [f32; 3]) -> u32 {
     let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
     (q(srgb[0]) << 16 | q(srgb[1]) << 8 | q(srgb[2])) + 1
 }
