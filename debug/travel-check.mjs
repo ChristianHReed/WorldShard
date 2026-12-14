@@ -27,9 +27,11 @@ try {
     await page.evaluate((r) => localStorage.setItem("worldshard-travel", r), req);
     await page.waitForFunction((x, z) => { const p = (window.wsPlayer || "").split(",").map(Number); return Math.abs(p[0] - x) < 60 && Math.abs(p[1] - z) < 60; }, { timeout: 180000, polling: 500 }, v.x, v.z).catch(() => note(`${name}: did not arrive`));
     await page.waitForFunction(() => { const m = /^(\d+)\/(\d+) built, \d+ in view, (\d+) kept/.exec(window.wsChunks || ""); return m && m[1] === m[2] && m[3] === m[2]; }, { timeout: 420000, polling: 2000 }).catch(() => note(`${name}: terrain still coming`));
+    // the voxel ground, where there is one: wait till it shows (wsVox: "have/want built, n triangles, shown")
+    await page.waitForFunction(() => { const v = window.wsVox || ""; const m = /^(\d+)\/(\d+) built/.exec(v); return !v || (m && m[1] === m[2] && v.endsWith("shown")); }, { timeout: 300000, polling: 2000 }).catch(() => note(`${name}: voxel ground still coming`));
     await new Promise((r) => setTimeout(r, 5000));
     await page.screenshot({ path: `${out}/${name}.png` });
-    note(`${name}: ${await page.evaluate(() => window.wsChunks || "")}`);
+    note(`${name}: ${await page.evaluate(() => window.wsChunks || "")}; voxels ${await page.evaluate(() => window.wsVox || "none")}`);
   }
 } catch (e) { note(`error: ${e.message}`); }
 fs.writeFileSync(`${out}/log.txt`, log.join("\n") + "\n");
