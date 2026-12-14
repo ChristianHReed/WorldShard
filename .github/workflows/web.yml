@@ -3,6 +3,8 @@ name: Web build
 on:
   push:
     branches: [main]
+    # (the editor's tiles are data the live game fetches by itself: saving them builds nothing)
+    paths-ignore: ["data/tiles/**"]
   pull_request:
     types: [opened, synchronize, reopened, closed]
   workflow_dispatch:

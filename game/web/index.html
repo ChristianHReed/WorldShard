@@ -372,7 +372,8 @@
   <div class="ed-row">Size <input id="ed-size" type="range" min="0.5" max="20" step="0.5"><span id="ed-size-v"></span></div>
   <div class="ed-row">Strength <input id="ed-strength" type="range" min="0.05" max="1" step="0.05"><span id="ed-strength-v"></span></div>
   <div class="ed-row"><button id="ed-undo">Undo</button><button id="ed-redo">Redo</button><button id="ed-play">Playtest</button></div>
-  <div class="ed-row"><button id="ed-save" title="Keep a draft on this device">Save draft</button><button id="ed-discard" title="Throw the draft away">Discard</button></div>
+  <div class="ed-row"><button id="ed-save" title="Keep a draft on this device">Save draft</button><button id="ed-discard" title="Throw the draft away: back to the tiles as they are on main">Discard</button></div>
+  <div class="ed-row"><button id="ed-publish" title="Write the tiles picked into the live world">Save and replace on main</button><button id="ed-token" title="The GitHub token this device saves with">Token…</button></div>
   <div class="ed-status" id="ed-status"></div>
 </div>
 <div id="loading"><h1>WORLDSHARD</h1><p id="loading-msg">Building the world…</p><button id="loading-log" hidden>Problem log</button></div>
@@ -1288,6 +1289,45 @@
     if (e.key === "Escape") { closeMap(); settingsPanel.hidden = true; }
   });
 
+  // --- edited tiles (data/tiles/ in the repo, written by the editor's Save and replace on main): fetched as the
+  // game asks for those round the player (window.wsTilesWant) and handed over in window.wsTilesQueue
+  // (game/src/livetiles.rs). ?tiles=0 leaves them out. ---
+  window.wsTilesQueue = [];
+  if (new URLSearchParams(location.search).get("tiles") !== "0") {
+    const RAW = "https://raw.githubusercontent.com/ChristianHReed/WorldShard/main/data/tiles/";
+    let tileList = null;
+    const asked = new Set();
+    const gunzip = async (buf) => {
+      const u = new Uint8Array(buf);
+      if (u[0] !== 0x1f || u[1] !== 0x8b) return u; // (already unpacked on the way)
+      return new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
+    };
+    const readList = async () => {
+      try {
+        const r = await fetch(RAW + "index.json", { cache: "no-cache" });
+        const j = r.ok ? await r.json() : { tiles: [] };
+        tileList = new Set((j.tiles || []).map((t) => t[0] + "," + t[1]));
+        window.wsTilesListed = tileList.size;
+      } catch { setTimeout(readList, 30000); }
+    };
+    readList();
+    setInterval(() => {
+      if (!tileList) return;
+      const want = String(window.wsTilesWant || "").split(";").filter(Boolean);
+      if (window.wsEditorTilesWant) want.push(...window.wsEditorTilesWant());
+      for (const k of want) {
+        if (!tileList.has(k) || asked.has(k)) continue;
+        asked.add(k);
+        const [tx, tz] = k.split(",");
+        fetch(RAW + `${tx}_${tz}.wste.gz`, { cache: "no-cache" })
+          .then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+          .then(gunzip)
+          .then((u) => { window.wsTilesQueue.push(u); window.wsTilesGot = (window.wsTilesGot || 0) + 1; })
+          .catch(() => setTimeout(() => asked.delete(k), 20000));
+      }
+    }, 700);
+  }
+
   // --- the editor (?editor=1; see game/src/editor.rs): the panel's settings go to the game as one line in
   // localStorage["worldshard-editor"]; the map picks the 200 m tiles ---
   const EDITOR = new URLSearchParams(location.search).get("editor") === "1";
@@ -1320,6 +1360,88 @@
     }
     cx.restore();
   }
+  const TOKEN_KEY = "worldshard-gh-token";
+  const tokenGet = () => { try { return localStorage.getItem(TOKEN_KEY) || ""; } catch { return ""; } };
+  const pubNote = (t) => { ed.pub = t; const el = document.getElementById("ed-status"); if (el) el.textContent = t; };
+  if (EDITOR) window.wsEditorTilesWant = () => ed.tiles.map(tileKey);
+  // the draft in IndexedDB, gzipped
+  const draftDb = () => new Promise((ok, no) => {
+    const r = indexedDB.open("worldshard-editor", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("draft");
+    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+  });
+  const draftTx = async (mode, f) => { const db = await draftDb(); return new Promise((ok, no) => {
+    const tx = db.transaction("draft", mode), st = tx.objectStore("draft"), q = f(st);
+    tx.oncomplete = () => ok(q && q.result); tx.onerror = () => no(tx.error);
+  }); };
+  const zip = async (u8, how) => new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(how)).arrayBuffer());
+  async function draftWrite(text) {
+    const gz = await zip(new TextEncoder().encode(text), new CompressionStream("gzip"));
+    await draftTx("readwrite", (st) => st.put(gz, "draft"));
+  }
+  async function draftRead() {
+    try {
+      // (stage 4 kept its draft in localStorage)
+      const old = localStorage.getItem("worldshard-editor-draft");
+      if (old) { await draftWrite(old); localStorage.removeItem("worldshard-editor-draft"); return old; }
+      const gz = await draftTx("readonly", (st) => st.get("draft"));
+      return gz ? new TextDecoder().decode(await zip(gz, new DecompressionStream("gzip"))) : "";
+    } catch { return ""; }
+  }
+  const draftDrop = () => draftTx("readwrite", (st) => st.delete("draft")).catch(() => {});
+  // Save and replace on main: one commit to main through GitHub's API with the token: each tile picked as
+  // data/tiles/<tx>_<tz>.wste.gz (gone if it is back to as generated) and the list data/tiles/index.json
+  const GH = "https://api.github.com/repos/ChristianHReed/WorldShard";
+  async function gh(path, opts = {}) {
+    const headers = { Authorization: `Bearer ${tokenGet()}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" };
+    if (opts.body) headers["Content-Type"] = "application/json";
+    const r = await fetch(GH + path, { ...opts, headers, cache: "no-store" });
+    if (!r.ok) { let m = ""; try { m = (await r.json()).message || ""; } catch {} const e = new Error(`${r.status} ${m}`.trim()); e.status = r.status; throw e; }
+    return r.status === 204 ? null : r.json();
+  }
+  const toB64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+  const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  async function publishTiles(req, note) {
+    for (let attempt = 0; ; attempt++) {
+      note("reading main…");
+      const head = (await gh("/git/ref/heads/main")).object.sha;
+      const base = (await gh(`/git/commits/${head}`)).tree.sha;
+      let index = { version: 1, tiles: [] };
+      try {
+        const f = await gh(`/contents/data/tiles/index.json?ref=${head}`);
+        index = JSON.parse(new TextDecoder().decode(fromB64(f.content.replace(/\s/g, ""))));
+      } catch (e) { if (e.status !== 404) throw e; }
+      const list = new Map((index.tiles || []).map((t) => [t[0] + "," + t[1], t]));
+      const tree = [], names = [];
+      for (const t of req.tiles) {
+        const key = t.tx + "," + t.tz, path = `data/tiles/${t.tx}_${t.tz}.wste.gz`;
+        if (t.data) {
+          note(`sending ${t.name}…`);
+          const gz = await zip(fromB64(t.data), new CompressionStream("gzip"));
+          const blob = await gh("/git/blobs", { method: "POST", body: JSON.stringify({ content: toB64(gz), encoding: "base64" }) });
+          tree.push({ path, mode: "100644", type: "blob", sha: blob.sha });
+          list.set(key, [t.tx, t.tz, t.name]); names.push(t.name);
+        } else if (list.has(key)) {
+          tree.push({ path, mode: "100644", type: "blob", sha: null });
+          list.delete(key); names.push(`${t.name} (back to as generated)`);
+        }
+      }
+      if (!tree.length) return { nothing: true };
+      const rows = [...list.values()].sort((a, b) => a[1] - b[1] || a[0] - b[0]).map((t) => JSON.stringify(t));
+      tree.push({ path: "data/tiles/index.json", mode: "100644", type: "blob", content: `{"version": 1, "tiles": [\n${rows.join(",\n")}\n]}\n` });
+      note("committing…");
+      const nt = await gh("/git/trees", { method: "POST", body: JSON.stringify({ base_tree: base, tree }) });
+      const message = `Editor: replace ${names.length} tile${names.length > 1 ? "s" : ""}\n\n${names.join("\n")}\n`;
+      const nc = await gh("/git/commits", { method: "POST", body: JSON.stringify({ message, tree: nt.sha, parents: [head] }) });
+      try {
+        await gh("/git/refs/heads/main", { method: "PATCH", body: JSON.stringify({ sha: nc.sha, force: false }) });
+        return { sha: nc.sha, names };
+      } catch (e) {
+        // (main moved on meanwhile: start again from the new main)
+        if (e.status !== 422 || attempt >= 2) throw e;
+      }
+    }
+  }
   if (EDITOR) {
     const panel = document.getElementById("editor");
     panel.hidden = false;
@@ -1340,8 +1462,22 @@
     $("ed-undo").onclick = () => edSend("undo");
     $("ed-redo").onclick = () => edSend("redo");
     $("ed-play").onclick = () => { ed.playing = !ed.playing; edShow(); edSend(ed.playing ? "playtest" : "stop"); };
-    $("ed-save").onclick = () => { edSend("save"); toast("Draft saved on this device."); };
-    $("ed-discard").onclick = () => { if (confirm("Throw the draft away?")) edSend("discard"); };
+    $("ed-save").onclick = () => edSend("save");
+    $("ed-discard").onclick = () => { if (confirm("Throw the draft away and go back to the tiles as they are on main?")) { draftDrop(); edSend("discard"); } };
+    $("ed-token").onclick = () => {
+      const had = !!tokenGet();
+      const t = prompt(had ? "A GitHub token is kept on this device. Paste a new one, or leave this empty to forget it." :
+        "Paste a GitHub token (fine-grained, only the WorldShard repo, Contents: read and write). It is kept only in this browser.", "");
+      if (t === null) return;
+      try { if (t.trim()) localStorage.setItem(TOKEN_KEY, t.trim()); else localStorage.removeItem(TOKEN_KEY); } catch {}
+      edShow(); toast(t.trim() ? "Token kept on this device." : "Token forgotten.");
+    };
+    $("ed-publish").onclick = () => {
+      if (!tokenGet()) { toast("Paste a GitHub token first (Token…)."); return; }
+      if (!ed.tiles.length) { toast("Pick tiles first (Tiles…)."); return; }
+      if (!confirm(`Replace ${ed.tiles.length} tile(s) on main with what is here? The live game shows them within a few minutes.`)) return;
+      edSend("publish"); ed.pubWait = ed.cmd; pubNote("getting the tiles ready…");
+    };
     $("ed-go").onclick = () => { if (!ed.tiles.length) { toast("Pick tiles first (Tiles…)."); return; } edSend("go"); };
     $("ed-hide").onclick = () => { const rows = panel.querySelectorAll(".ed-row, .ed-status"); const hide = !rows[0].hidden; rows.forEach((r) => (r.hidden = hide)); };
     $("ed-tiles").onclick = () => { ed.picking = true; openMap(); $("map-tiles").hidden = false; edTilesText(); };
@@ -1364,14 +1500,42 @@
       $("ed-size-v").textContent = `${ed.size} m`;
       $("ed-strength-v").textContent = `${Math.round(ed.strength * 100)}%`;
       $("ed-play").textContent = ed.playing ? "Stop" : "Playtest";
+      $("ed-token").textContent = tokenGet() ? "Token ✓" : "Token…";
       $("ed-play").classList.toggle("on", ed.playing);
     }
     edShow(); edSend();
+    // the draft: kept gzipped in IndexedDB (a draft can be many megabytes); the game hands it over in
+    // window.wsEditorDraftOut and reads it back from window.wsEditorDraftIn
+    draftRead().then((text) => { window.wsEditorDraftIn = text || ""; });
+    let draftSeen = "";
+    setInterval(() => {
+      const out = window.wsEditorDraftOut;
+      if (typeof out !== "string") return;
+      const nl = out.indexOf("\n"), id = out.slice(0, nl);
+      if (nl < 0 || id === draftSeen) return;
+      draftSeen = id;
+      draftWrite(out.slice(nl + 1)).then(() => toast("Draft saved on this device."), (e) => toast("The draft could not be saved: " + e));
+    }, 300);
+    // Save and replace on main: the game hands over the tiles picked (window.wsEditorPublish), committed here
+    setInterval(async () => {
+      if (!ed.pubWait) return;
+      let req = null;
+      try { req = JSON.parse(window.wsEditorPublish || "null"); } catch {}
+      if (!req || req.id !== ed.pubWait) return;
+      ed.pubWait = "";
+      try {
+        const res = await publishTiles(req, pubNote);
+        if (res.nothing) pubNote("nothing to replace: those tiles are as generated on main too");
+        else { pubNote(`replaced ${res.names.length} tile(s) on main (${res.sha.slice(0, 7)}); live within a few minutes`); edSend("save"); }
+      } catch (e) {
+        pubNote(e.status === 401 || e.status === 403 || e.status === 404 ? `GitHub refused the token (${e.status}): check it can write WorldShard's contents` : `not replaced: ${e.message || e}`);
+      }
+    }, 300);
     setInterval(() => {
       const st = String(window.wsEditor || "").split("|");
       const kv = Object.fromEntries(st.slice(1).filter((p) => p.includes("=")).map((p) => p.split("=")));
       const note = st[st.length - 1] && !st[st.length - 1].includes("=") ? st[st.length - 1] : "";
-      $("ed-status").textContent = st[0] ? `${st[0]} · ${kv.tiles || "no tiles"} · undo ${kv.undo || 0} · tiles edited ${kv.edited || 0}${note ? " · " + note : ""}` : "starting…";
+      $("ed-status").textContent = (ed.pub ? ed.pub + " · " : "") + (st[0] ? `${st[0]} · ${kv.tiles || "no tiles"} · undo ${kv.undo || 0} · tiles edited ${kv.edited || 0}${note ? " · " + note : ""}` : "starting…");
     }, 400);
   }
 

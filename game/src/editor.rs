@@ -15,14 +15,14 @@ use std::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 
 use worldshard::meshgen;
-use worldshard::sculpt::{b64_decode, b64_encode, Brush, ChunkEdit, GROUNDS};
+use worldshard::sculpt::{b64_decode, b64_encode, tile_name, Brush, ChunkEdit, GROUNDS};
 use worldshard::voxground::{self, Dug, VKey, TILE};
 
 use crate::breaking::{self, Breakage};
-use crate::{page_get, page_set_text, page_store, GameWorld, Player, EYE};
+use crate::livetiles::LiveTiles;
+use crate::{page_get, page_has, page_read, page_set_text, GameWorld, Player, EYE};
 
 const CONFIG_KEY: &str = "worldshard-editor";
-const DRAFT_KEY: &str = "worldshard-editor-draft";
 /// Dabs a second while a brush is held.
 const DABS: f64 = 20.0;
 
@@ -30,6 +30,8 @@ const DABS: f64 = 20.0;
 pub struct Editor {
     pub on: bool,
     started: bool,
+    /// the draft (kept by the page, gzipped in IndexedDB) has been loaded
+    draft_loaded: bool,
     config: String,
     cmd: String,
     pub tiles: HashSet<(i64, i64)>,
@@ -155,21 +157,26 @@ pub fn editor_update(
     mut ed: ResMut<Editor>,
     mut bk: ResMut<Breakage>,
     mut pl: ResMut<Player>,
+    lt: Res<LiveTiles>,
 ) {
     if !ed.started {
         ed.started = true;
         ed.on = editor_wanted();
         ed.size = 3.0;
         ed.strength = 0.5;
-        if ed.on {
-            if let Some(d) = page_get(DRAFT_KEY) {
-                let n = load_draft(&mut bk, &d);
-                ed.note = if n > 0 { format!("draft of {n} tile(s) loaded") } else { String::new() };
-            }
-        }
     }
     if !ed.on {
         return;
+    }
+    // the draft, once the page has read it (`window.wsEditorDraftIn`: "" when there is none)
+    if !ed.draft_loaded && page_has("wsEditorDraftIn") {
+        ed.draft_loaded = true;
+        let d = page_read("wsEditorDraftIn").unwrap_or_default();
+        page_set_text("wsEditorDraftIn", "");
+        let n = load_draft(&mut bk, &d);
+        if n > 0 {
+            ed.note = format!("draft of {n} tile(s) loaded");
+        }
     }
     let t = &w.0;
     // the page's settings and commands
@@ -180,7 +187,7 @@ pub fn editor_update(
             if let Some(cmd) = cmd.filter(|cm| *cm != ed.cmd) {
                 ed.cmd = cmd.clone();
                 let name = cmd.split(':').next().unwrap_or("").to_string();
-                run_command(&name, &mut ed, &mut bk, &mut pl, t);
+                run_command(&name, &cmd, &mut ed, &mut bk, &mut pl, t, &lt);
             }
         }
     }
@@ -291,21 +298,23 @@ pub fn editor_update(
     }
 }
 
-fn run_command(name: &str, ed: &mut Editor, bk: &mut Breakage, pl: &mut Player, t: &worldshard::world::Terrain) {
+fn run_command(name: &str, id: &str, ed: &mut Editor, bk: &mut Breakage, pl: &mut Player, t: &worldshard::world::Terrain, lt: &LiveTiles) {
     match name {
         "undo" => {
             if let Some(prev) = ed.undo.pop() {
                 let now = std::mem::replace(&mut bk.ground.edits.chunks, prev);
+                let was = tiles_of(&now);
                 ed.redo.push(now);
-                mark_all(bk, ed);
+                mark_all(bk, ed, &was);
                 ed.note = "undone".into();
             }
         }
         "redo" => {
             if let Some(next) = ed.redo.pop() {
                 let now = std::mem::replace(&mut bk.ground.edits.chunks, next);
+                let was = tiles_of(&now);
                 ed.undo.push(now);
-                mark_all(bk, ed);
+                mark_all(bk, ed, &was);
                 ed.note = "redone".into();
             }
         }
@@ -347,33 +356,63 @@ fn run_command(name: &str, ed: &mut Editor, bk: &mut Breakage, pl: &mut Player, 
                 }
                 bk.ground.edits.rev = rev;
                 bk.truncate_edits(n);
-                mark_all(bk, ed);
+                mark_all(bk, ed, &[]);
                 pl.fly = true;
                 pl.y += 30.0;
                 ed.note = "back to editing".into();
             }
         }
+        // the draft goes to the page (`window.wsEditorDraftOut`: the command, a new line, the draft), which keeps it
         "save" => {
             let text = draft_text(bk);
-            page_store(DRAFT_KEY, &text);
+            page_set_text("wsEditorDraftOut", &format!("{id}\n{text}"));
             ed.note = format!("draft saved ({} tile(s))", bk.ground.edits.tiles().len());
         }
+        // back to the tiles as they are on main (the page throws its draft away)
         "discard" => {
-            page_store(DRAFT_KEY, "");
+            let was = bk.ground.edits.tiles();
             bk.ground.edits.chunks.clear();
+            for b in lt.main.values() {
+                let _ = bk.ground.edits.from_bytes(b);
+            }
             ed.undo.clear();
             ed.redo.clear();
-            mark_all(bk, ed);
+            mark_all(bk, ed, &was);
             ed.note = "draft discarded".into();
+        }
+        // Save and replace on main: the tiles picked, each as a file (empty: back to the ground as generated),
+        // for the page to commit (`window.wsEditorPublish`)
+        "publish" => {
+            let mut tiles: Vec<(i64, i64)> = ed.tiles.iter().copied().collect();
+            tiles.sort();
+            let parts: Vec<String> = tiles
+                .iter()
+                .map(|&tile| {
+                    let data = if bk.ground.edits.has_tile(tile) { b64_encode(&bk.ground.edits.to_bytes(tile)) } else { String::new() };
+                    format!("{{\"tx\":{},\"tz\":{},\"name\":\"{}\",\"data\":\"{}\"}}", tile.0, tile.1, tile_name(tile), data)
+                })
+                .collect();
+            page_set_text("wsEditorPublish", &format!("{{\"id\":\"{id}\",\"tiles\":[{}]}}", parts.join(",")));
+            ed.note = format!("replacing {} tile(s) on main…", tiles.len());
         }
         _ => {}
     }
 }
 
-/// Everything in the tiles picked (and every edited tile) is drawn again.
-fn mark_all(bk: &mut Breakage, ed: &Editor) {
+/// The tiles a set of chunk edits is in.
+fn tiles_of(chunks: &HashMap<VKey, ChunkEdit>) -> Vec<(i64, i64)> {
+    let per = (TILE / 4.0) as i64;
+    let mut v: Vec<(i64, i64)> = chunks.keys().map(|k| (k.ix.div_euclid(per), k.iz.div_euclid(per))).collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
+/// Everything in the tiles picked, every edited tile and the `extra` tiles is drawn again.
+fn mark_all(bk: &mut Breakage, ed: &Editor, extra: &[(i64, i64)]) {
     let mut tiles: HashSet<(i64, i64)> = ed.tiles.clone();
     tiles.extend(bk.ground.edits.tiles());
+    tiles.extend(extra.iter().copied());
     for (a, b) in tiles {
         let (x0, z0) = (a as f64 * TILE, b as f64 * TILE);
         bk.ground.edits.rev += 1;

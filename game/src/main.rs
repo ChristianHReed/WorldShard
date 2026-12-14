@@ -49,6 +49,7 @@ mod water;
 mod voxels;
 mod voxprops;
 mod editor;
+mod livetiles;
 
 // Pulled in only to switch on browser randomness for Bevy's dependencies.
 #[cfg(target_arch = "wasm32")]
@@ -499,6 +500,22 @@ fn page_read(name: &str) -> Option<String> {
 fn page_has(name: &str) -> bool {
     web_sys::window().is_some_and(|w| js_sys::Reflect::get(&w, &JsValue::from_str(name)).is_ok_and(|v| !v.is_undefined() && !v.is_null()))
 }
+/// Take the first bytes (a Uint8Array) from the list the page keeps on `window[name]`.
+#[cfg(target_arch = "wasm32")]
+fn page_take_bytes(name: &str) -> Option<Vec<u8>> {
+    use wasm_bindgen::JsCast;
+    let w = web_sys::window()?;
+    let list: js_sys::Array = js_sys::Reflect::get(&w, &JsValue::from_str(name)).ok()?.dyn_into().ok()?;
+    if list.length() == 0 {
+        return None;
+    }
+    let first: js_sys::Uint8Array = list.shift().dyn_into().ok()?;
+    Some(first.to_vec())
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn page_take_bytes(_name: &str) -> Option<Vec<u8>> {
+    None
+}
 #[cfg(target_arch = "wasm32")]
 fn page_set_bytes(name: &str, bytes: &[u8]) {
     if let Some(w) = web_sys::window() {
@@ -560,6 +577,7 @@ fn main() {
         .init_resource::<voxels::VoxGround>()
         .init_resource::<voxprops::VoxProps>()
         .init_resource::<editor::Editor>()
+        .init_resource::<livetiles::LiveTiles>()
         .init_resource::<water::WaterZone>()
         .insert_resource(Plants::default())
         .insert_resource(TexSamples::default())
@@ -581,7 +599,7 @@ fn main() {
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (move_player, editor::editor_update, stream_world, voxels::stream_voxels, stream_plants, voxprops::voxprop_lod, place_relative, sky_and_light, update_hud, autosave, hide_loader).chain(),
+            (move_player, livetiles::live_tiles, editor::editor_update, stream_world, voxels::stream_voxels, stream_plants, voxprops::voxprop_lod, place_relative, sky_and_light, update_hud, autosave, hide_loader).chain(),
         )
         .add_systems(Update, (apply_settings, web_bridge).before(move_player))
         .add_systems(Update, show_city_pieces.after(stream_plants))

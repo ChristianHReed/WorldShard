@@ -179,60 +179,112 @@ impl Edits {
         Some(rect)
     }
 
-    /// The tile's edits as bytes: "WSTE", version 1, the tile (two i32), the chunk count (u32), then each chunk:
-    /// its column and row in the tile (u8 each), 1,600 heights (f32) and 1,600 paints (u8). Little-endian.
+    /// A tile's edits as a file ("WSTE" version 2): the tile, then each edited 4 m chunk: its column and row in the
+    /// tile, whether it is painted, its lowest top (f32 metres), each column's top in centimetres above that (u16),
+    /// and, if painted, what is painted on each column.
     pub fn to_bytes(&self, tile: (i64, i64)) -> Vec<u8> {
         let per = (TILE / 4.0) as i64;
         let mut keys: Vec<&VKey> = self.chunks.keys().filter(|k| (k.ix.div_euclid(per), k.iz.div_euclid(per)) == tile).collect();
         keys.sort();
-        let mut b = Vec::with_capacity(16 + keys.len() * (2 + N * N * 5));
+        let mut b = Vec::with_capacity(20 + keys.len() * (7 + N * N * 3));
         b.extend_from_slice(b"WSTE");
-        b.extend_from_slice(&1u32.to_le_bytes());
+        b.extend_from_slice(&2u32.to_le_bytes());
         b.extend_from_slice(&(tile.0 as i32).to_le_bytes());
         b.extend_from_slice(&(tile.1 as i32).to_le_bytes());
         b.extend_from_slice(&(keys.len() as u32).to_le_bytes());
         for k in keys {
             let c = &self.chunks[k];
+            let painted = c.paint.iter().any(|&p| p != 0);
             b.push(k.ix.rem_euclid(per) as u8);
             b.push(k.iz.rem_euclid(per) as u8);
+            b.push(painted as u8);
+            let base = c.h.iter().copied().fold(f32::MAX, f32::min);
+            b.extend_from_slice(&base.to_le_bytes());
             for h in &c.h {
-                b.extend_from_slice(&h.to_le_bytes());
+                let cm = ((h - base) * 100.0).round().clamp(0.0, 65_535.0) as u16;
+                b.extend_from_slice(&cm.to_le_bytes());
             }
-            b.extend_from_slice(&c.paint);
+            if painted {
+                b.extend_from_slice(&c.paint);
+            }
         }
         b
     }
 
-    /// Puts a tile's edits (from `to_bytes`) in place of whatever this tile had. Returns the tile.
+    /// Puts a tile's edits (from `to_bytes`, version 1 or 2) in place of whatever this tile had. Returns the tile.
     pub fn from_bytes(&mut self, b: &[u8]) -> Result<(i64, i64), String> {
         let rd = |o: usize| -> Result<[u8; 4], String> { b.get(o..o + 4).and_then(|s| s.try_into().ok()).ok_or_else(|| "cut short".to_string()) };
+        let byte = |o: usize| -> Result<u8, String> { b.get(o).copied().ok_or_else(|| "cut short".to_string()) };
         if b.get(0..4) != Some(b"WSTE") {
             return Err("not a WorldShard tile".into());
         }
-        if u32::from_le_bytes(rd(4)?) != 1 {
+        let version = u32::from_le_bytes(rd(4)?);
+        if version != 1 && version != 2 {
             return Err("an unknown tile version".into());
         }
         let tile = (i32::from_le_bytes(rd(8)?) as i64, i32::from_le_bytes(rd(12)?) as i64);
         let count = u32::from_le_bytes(rd(16)?) as usize;
         let per = (TILE / 4.0) as i64;
-        self.chunks.retain(|k, _| (k.ix.div_euclid(per), k.iz.div_euclid(per)) != tile);
+        // (read whole before anything is replaced)
+        let mut got = Vec::with_capacity(count);
         let mut o = 20;
         for _ in 0..count {
-            let (ci, cj) = (*b.get(o).ok_or("cut short")? as i64, *b.get(o + 1).ok_or("cut short")? as i64);
+            let (ci, cj) = (byte(o)? as i64, byte(o + 1)? as i64);
             o += 2;
             let mut h = Vec::with_capacity(N * N);
-            for _ in 0..N * N {
-                h.push(f32::from_le_bytes(rd(o)?));
-                o += 4;
+            let painted = if version == 1 {
+                for _ in 0..N * N {
+                    h.push(f32::from_le_bytes(rd(o)?));
+                    o += 4;
+                }
+                true
+            } else {
+                let painted = byte(o)? != 0;
+                let base = f32::from_le_bytes(rd(o + 1)?);
+                o += 5;
+                for _ in 0..N * N {
+                    let cm = u16::from_le_bytes([byte(o)?, byte(o + 1)?]);
+                    h.push(base + cm as f32 / 100.0);
+                    o += 2;
+                }
+                painted
+            };
+            let paint = if painted {
+                let p = b.get(o..o + N * N).ok_or("cut short")?.to_vec();
+                o += N * N;
+                p
+            } else {
+                vec![0; N * N]
+            };
+            if ci >= per || cj >= per {
+                return Err("a chunk outside its tile".into());
             }
-            let paint = b.get(o..o + N * N).ok_or("cut short")?.to_vec();
-            o += N * N;
-            self.chunks.insert(VKey { level: 0, ix: tile.0 * per + ci, iz: tile.1 * per + cj }, ChunkEdit { h, paint });
+            got.push((VKey { level: 0, ix: tile.0 * per + ci, iz: tile.1 * per + cj }, ChunkEdit { h, paint }));
         }
+        self.chunks.retain(|k, _| (k.ix.div_euclid(per), k.iz.div_euclid(per)) != tile);
+        self.chunks.extend(got);
         let (x0, z0) = (tile.0 as f64 * TILE, tile.1 as f64 * TILE);
         self.rev += 1;
         self.changed.push((self.rev, [x0, z0, x0 + TILE, z0 + TILE]));
         Ok(tile)
+    }
+
+    /// Takes a tile's edits away (back to the ground as generated).
+    pub fn clear_tile(&mut self, tile: (i64, i64)) {
+        let per = (TILE / 4.0) as i64;
+        let before = self.chunks.len();
+        self.chunks.retain(|k, _| (k.ix.div_euclid(per), k.iz.div_euclid(per)) != tile);
+        if self.chunks.len() != before {
+            let (x0, z0) = (tile.0 as f64 * TILE, tile.1 as f64 * TILE);
+            self.rev += 1;
+            self.changed.push((self.rev, [x0, z0, x0 + TILE, z0 + TILE]));
+        }
+    }
+
+    /// Whether a tile has edits.
+    pub fn has_tile(&self, tile: (i64, i64)) -> bool {
+        let per = (TILE / 4.0) as i64;
+        self.chunks.keys().any(|k| (k.ix.div_euclid(per), k.iz.div_euclid(per)) == tile)
     }
 
     /// The tiles that have edits.
@@ -243,6 +295,15 @@ impl Edits {
         v.dedup();
         v
     }
+}
+
+/// The tile a tile file is for (from its header).
+pub fn tile_of_file(b: &[u8]) -> Option<(i64, i64)> {
+    if b.get(0..4) != Some(b"WSTE") {
+        return None;
+    }
+    let rd = |o: usize| -> Option<i32> { Some(i32::from_le_bytes(b.get(o..o + 4)?.try_into().ok()?)) };
+    Some((rd(8)? as i64, rd(12)? as i64))
 }
 
 /// A tile's name (first pass): its 5 km grid square, then its column and row in it (00–24), e.g. "BD56-37/07-12".
@@ -330,10 +391,47 @@ mod tests {
         let inside: Vec<_> = e.chunks.keys().filter(|k| crate::voxground::tile_of(k.corner().0 + 1.0, k.corner().1 + 1.0) == tile).collect();
         assert_eq!(back.chunks.len(), inside.len());
         for k in inside {
-            assert_eq!(back.chunks[k], e.chunks[k]);
+            // (heights to the centimetre)
+            assert_eq!(back.chunks[k].paint, e.chunks[k].paint);
+            assert!(back.chunks[k].h.iter().zip(&e.chunks[k].h).all(|(a, b)| (a - b).abs() <= 0.006));
         }
         assert!(back.from_bytes(b"nope").is_err());
         assert!(tile_name(tile).contains('/'));
+    }
+
+    #[test]
+    fn tile_files_keep_the_edits() {
+        let t = Terrain::new();
+        let mut cache = Cache::default();
+        let mut e = Edits::default();
+        let (x, z) = crate::meshgen::spawn_point();
+        let any = |_: &VKey| true;
+        for _ in 0..6 {
+            e.dab(&t, &mut cache, Brush::Raise, x, z, 6.0, 0.3, &any);
+        }
+        e.dab(&t, &mut cache, Brush::Paint(3), x + 2.0, z, 2.0, 1.0, &any);
+        let tile = crate::voxground::tile_of(x, z);
+        assert_eq!(e.tiles(), vec![tile]);
+        assert!(e.has_tile(tile) && !e.has_tile((tile.0 + 1, tile.1)));
+        let file = e.to_bytes(tile);
+        assert_eq!(tile_of_file(&file), Some(tile));
+        let mut back = Edits::default();
+        assert_eq!(back.from_bytes(&file).unwrap(), tile);
+        assert_eq!(back.chunks.len(), e.chunks.len());
+        for (k, c) in &e.chunks {
+            let d = &back.chunks[k];
+            assert_eq!(c.paint, d.paint);
+            for (a, b) in c.h.iter().zip(&d.h) {
+                assert!((a - b).abs() <= 0.006, "{a} {b}");
+            }
+        }
+        // (unpainted chunks leave their paint out: smaller than version 1's 8 KB a chunk)
+        assert!(file.len() < e.chunks.len() * 4_900, "{} bytes for {} chunks", file.len(), e.chunks.len());
+        // replacing a tile drops what it had; clearing it takes it back to the ground as generated
+        let rev = back.rev;
+        back.clear_tile(tile);
+        assert!(back.chunks.is_empty() && back.rev > rev);
+        assert!(back.from_bytes(&file[..file.len() - 3]).is_err() && back.chunks.is_empty());
     }
 
     #[test]
