@@ -1,6 +1,6 @@
 //! Tiled loading (first pass, 2026-12-08).
 //!
-//! The world is cut into 256 m tiles (the finest terrain chunk). What gets loaded is worked out again only when
+//! The world is cut into 200 m tiles (the finest terrain chunk, and the voxel ground's tiles). What gets loaded is worked out again only when
 //! the player crosses into another tile, turns past a step or climbs past a step (a [`Stamp`]), not every frame,
 //! and always from the middle of the player's tile, so the choice stays the same while they walk about in it.
 //!
@@ -20,7 +20,7 @@ use crate::lod::{self, NodeKey, MAX_LEVEL};
 use crate::world::Terrain;
 
 /// A tile's side, in metres: the finest terrain chunk.
-pub const TILE: f64 = 256.0;
+pub const TILE: f64 = crate::voxground::TILE;
 /// Land nearer than this (from the middle of the player's tile) is always as detailed as in front.
 pub const ALWAYS_NEAR: f64 = 2.0 * TILE;
 /// How much closer land behind the player has to be before it splits into finer chunks.
@@ -329,17 +329,17 @@ mod tests {
 
     #[test]
     fn stamp_changes_only_on_crossing_turning_or_climbing() {
-        let e = Eye { x: 1000.0, y: 50.0, z: -300.0, above: 1.7, yaw: 0.3, half_fov: 0.9 };
+        let e = Eye { x: 1180.0, y: 50.0, z: -250.0, above: 1.7, yaw: 0.3, half_fov: 0.9 };
         let s = e.stamp();
-        assert_eq!(Eye { x: 1010.0, z: -290.0, yaw: 0.31, y: 51.0, ..e }.stamp(), s);
-        assert_ne!(Eye { x: 1030.0, ..e }.stamp(), s, "crossed into the next tile");
+        assert_eq!(Eye { x: 1190.0, z: -240.0, yaw: 0.31, y: 51.0, ..e }.stamp(), s);
+        assert_ne!(Eye { x: 1230.0, ..e }.stamp(), s, "crossed into the next tile");
         assert_ne!(Eye { yaw: 0.3 + TURN_STEP, ..e }.stamp(), s);
         assert_ne!(Eye { y: 50.0 + CLIMB_STEP, ..e }.stamp(), s);
         // a full turn is the same as none
         assert_eq!(Eye { yaw: 0.3 + TAU, ..e }.stamp(), s);
         let c = e.settled();
         assert_eq!(c.stamp(), s);
-        assert_eq!((c.x, c.z), (3.0 * TILE + 128.0, -2.0 * TILE + 128.0));
+        assert_eq!((c.x, c.z), (5.5 * TILE, -1.5 * TILE));
     }
 
     #[test]

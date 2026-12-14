@@ -57,6 +57,9 @@ struct HazeU {
     waves: vec4<f32>,
     // the sky overhead (linear), for the water's reflections
     sky: vec4<f32>,
+    // the voxel ground's square (x0, z0, x1, z1 from the camera): the smooth
+    // land (holes_n.w 2) leaves it out, as the voxel ground draws it there
+    vzone: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> hz: HazeU;
 
@@ -237,6 +240,10 @@ fn fragment(
             if (wp.x > r.x && wp.x < r.z && wp.z > r.y && wp.z < r.w && wp.y < top) {
                 discard;
             }
+        }
+        let vz = hz.vzone;
+        if (hz.holes_n.w > 1.5 && vz.z > vz.x && wp.x > vz.x && wp.x < vz.z && wp.z > vz.y && wp.z < vz.w) {
+            discard;
         }
     }
     // water and lava (the voxel engine's farm demo's look: ripples, the sky

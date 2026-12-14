@@ -6,18 +6,19 @@
 use crate::worldgen::island::{EX, EY, HX, HY};
 use crate::world::{range_peak_spots, to_world, CLOUD_R, LAND_R, S};
 
-/// The root square covers the whole Rim Sea (±16,777 km).
-pub const ROOT_SIZE: f64 = 33_554_432.0;
-/// Finest level: 256 m chunks (8 m grid cells).
+/// The root square covers the whole Rim Sea (±13,107 km): 200 m × 2^17, so the finest chunks are the 200 m tiles
+/// (`voxground::TILE`; 256 m before 2026-12-13).
+pub const ROOT_SIZE: f64 = 26_214_400.0;
+/// Finest level: 200 m chunks (8 m grid cells).
 pub const MAX_LEVEL: u8 = 17;
 /// Grid cells per chunk side.
-pub const CHUNK_N: usize = 32;
+pub const CHUNK_N: usize = 25;
 
 /// Grid cells per side for a chunk: big, distant chunks use fewer.
-/// (2026-12-08, first pass: far land as simpler shapes, 16 cells from 8 km chunks up. Eight cells on the
-/// biggest chunks was tried and made the island blocky seen from high up.)
+/// (2026-12-08, first pass: far land as simpler shapes, half the cells from the 13th level's chunks up, 6.4 km
+/// now. Eight cells on the biggest chunks was tried and made the island blocky seen from high up.)
 pub fn chunk_n(k: &NodeKey) -> usize {
-    if k.size() >= 8_192.0 {
+    if k.size() >= 6_400.0 {
         CHUNK_N / 2
     } else {
         CHUNK_N
