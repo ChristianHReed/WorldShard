@@ -48,6 +48,7 @@ use breaking::{BreakMode, Breakage, PropPart, TexSamples};
 mod water;
 mod voxels;
 mod voxprops;
+mod editor;
 
 // Pulled in only to switch on browser randomness for Bevy's dependencies.
 #[cfg(target_arch = "wasm32")]
@@ -474,6 +475,13 @@ fn remove_loading_cover() {
 fn page_get(key: &str) -> Option<String> {
     web_sys::window()?.local_storage().ok()??.get_item(key).ok()?
 }
+/// Keep a value in the page's storage (`localStorage[key]`).
+#[cfg(target_arch = "wasm32")]
+fn page_store(key: &str, value: &str) {
+    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+        let _ = s.set_item(key, value);
+    }
+}
 /// Hand the web page a value (as `window[name]`): text, or bytes.
 #[cfg(target_arch = "wasm32")]
 fn page_set_text(name: &str, value: &str) {
@@ -502,6 +510,8 @@ fn page_set_bytes(name: &str, bytes: &[u8]) {
 fn page_get(_key: &str) -> Option<String> {
     None
 }
+#[cfg(not(target_arch = "wasm32"))]
+fn page_store(_key: &str, _value: &str) {}
 #[cfg(not(target_arch = "wasm32"))]
 fn page_set_text(_name: &str, _value: &str) {}
 #[cfg(not(target_arch = "wasm32"))]
@@ -549,6 +559,7 @@ fn main() {
         .insert_resource(Streamer::default())
         .init_resource::<voxels::VoxGround>()
         .init_resource::<voxprops::VoxProps>()
+        .init_resource::<editor::Editor>()
         .init_resource::<water::WaterZone>()
         .insert_resource(Plants::default())
         .insert_resource(TexSamples::default())
@@ -570,7 +581,7 @@ fn main() {
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (move_player, stream_world, voxels::stream_voxels, stream_plants, voxprops::voxprop_lod, place_relative, sky_and_light, update_hud, autosave, hide_loader).chain(),
+            (move_player, editor::editor_update, stream_world, voxels::stream_voxels, stream_plants, voxprops::voxprop_lod, place_relative, sky_and_light, update_hud, autosave, hide_loader).chain(),
         )
         .add_systems(Update, (apply_settings, web_bridge).before(move_player))
         .add_systems(Update, show_city_pieces.after(stream_plants))
@@ -1008,7 +1019,10 @@ fn move_player(
     mut pl: ResMut<Player>,
     mut banner: ResMut<Banner>,
     bk: Res<Breakage>,
+    ed: Res<editor::Editor>,
 ) {
+    // (the editor's Paint: the left button and a finger on the right of the screen paint, not turn)
+    let painting = ed.on && ed.paint_mode;
     let dt = time.delta_secs().min(0.05) as f64;
     let t = &w.0;
 
@@ -1049,7 +1063,7 @@ fn move_player(
     // look
     let mut look = Vec2::ZERO;
     for ev in motion.read() {
-        if mouse.pressed(MouseButton::Left) || mouse.pressed(MouseButton::Right) {
+        if (mouse.pressed(MouseButton::Left) && !painting) || mouse.pressed(MouseButton::Right) {
             look += ev.delta * 0.0042;
         }
     }
@@ -1060,7 +1074,7 @@ fn move_player(
         }
         if touch.position().x < width * 0.45 && ts.move_id.is_none() {
             ts.move_id = Some(touch.id());
-        } else if ts.look_id.is_none() {
+        } else if ts.look_id.is_none() && !painting {
             ts.look_id = Some(touch.id());
         }
     }

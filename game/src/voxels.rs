@@ -38,8 +38,12 @@ pub struct VoxGround {
     /// (for the page) built, wanted, triangles
     shown: (usize, usize),
     tris: HashMap<VKey, usize>,
-    /// each finest chunk's dig count when it was built (see `Dug::gen`)
-    gens: HashMap<VKey, u32>,
+    /// the ground's changes (digs, sculpting, painting) already looked at, and the squares still to build again:
+    /// the finest chunks at once, the coarser at most twice a second
+    seen_rev: u64,
+    fine_rects: Vec<[f64; 4]>,
+    coarse_rects: Vec<[f64; 4]>,
+    last_coarse: f64,
 }
 
 fn inside(r: &[f64; 4], x0: f64, z0: f64, x1: f64, z1: f64) -> bool {
@@ -89,10 +93,32 @@ pub fn stream_voxels(
     let t0 = now_ms();
     let want = std::mem::take(&mut vg.want);
     let mut changed = false;
-    // chunks dug since they were built: built again now, in place (nothing else waits on them)
-    let redo: Vec<VKey> = vg.chunks.keys().filter(|k| k.level == 0 && bk.ground.gen(k) != vg.gens.get(k).copied().unwrap_or(0)).copied().collect();
-    for k in redo {
-        if let Some(e) = vg.chunks.remove(&k) {
+    // the ground changed (dug, sculpted, painted) since it was last looked at: the chunks over it are built again
+    // in place this frame (the old one goes as the new one comes), the finest at once, the coarser at most twice
+    // a second
+    if bk.ground.edits.rev != vg.seen_rev {
+        let seen = vg.seen_rev;
+        let rects: Vec<[f64; 4]> = bk.ground.edits.changed.iter().filter(|(r, _)| *r > seen).map(|(_, q)| *q).collect();
+        vg.fine_rects.extend(rects.iter().copied());
+        vg.coarse_rects.extend(rects);
+        vg.seen_rev = bk.ground.edits.rev;
+    }
+    let fine = std::mem::take(&mut vg.fine_rects);
+    let coarse = if !vg.coarse_rects.is_empty() && now_ms() - vg.last_coarse > 500.0 {
+        vg.last_coarse = now_ms();
+        std::mem::take(&mut vg.coarse_rects)
+    } else {
+        Vec::new()
+    };
+    let hit = |k: &VKey, rs: &[[f64; 4]]| {
+        let (x0, z0) = k.corner();
+        let s = k.size();
+        rs.iter().any(|r| x0 < r[2] && x0 + s > r[0] && z0 < r[3] && z0 + s > r[1])
+    };
+    let want_set: HashSet<VKey> = want.iter().copied().collect();
+    let redo: HashSet<VKey> = vg.chunks.keys().filter(|k| want_set.contains(k) && if k.level == 0 { hit(k, &fine) } else { hit(k, &coarse) }).copied().collect();
+    for k in &redo {
+        if let Some(e) = vg.chunks.remove(k) {
             commands.entity(e).despawn();
         }
     }
@@ -100,12 +126,10 @@ pub fn stream_voxels(
         if vg.chunks.contains_key(k) {
             continue;
         }
-        let dug_here = k.level == 0 && bk.ground.gen(k) > 0;
-        if now_ms() - t0 > budget && !dug_here {
+        if now_ms() - t0 > budget && !redo.contains(k) {
             continue;
         }
         let ch = voxground::build(t, &mut vg.cache, *k, cap, &bk.ground);
-        vg.gens.insert(*k, bk.ground.gen(k));
         let shown_now = vg.active.is_some_and(|r| {
             let (x0, z0) = k.corner();
             inside(&r, x0, z0, x0 + k.size(), z0 + k.size())
@@ -143,7 +167,6 @@ pub fn stream_voxels(
             commands.entity(e).despawn();
         }
         vg.tris.remove(&k);
-        vg.gens.remove(&k);
         changed = true;
     }
     let active = if all_built { zone.map(|z| z.rect()) } else { vg.active };

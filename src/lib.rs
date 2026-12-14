@@ -14,6 +14,7 @@ pub mod meshgen;
 pub mod models;
 pub mod places;
 pub mod save;
+pub mod sculpt;
 pub mod tiles;
 pub mod sky;
 pub mod voxel;

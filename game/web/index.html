@@ -344,12 +344,37 @@
   #preview-tag { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 6;
     pointer-events: none; font: 12px Georgia, serif; letter-spacing: .04em; color: #fff4d8; background: rgba(150,90,20,.85);
     border: 1px solid rgba(255,220,150,.6); border-radius: 12px; padding: 3px 10px; white-space: nowrap; }
+  /* the editor (?editor=1): a panel bottom right */
+  #editor { position: fixed; right: 86px; bottom: max(10px, env(safe-area-inset-bottom)); z-index: 4; width: 250px;
+    background: rgba(8,12,24,.82); border: 1px solid rgba(242,234,214,.35); border-radius: 8px; padding: 8px; font-size: 13px; }
+  #editor[hidden] { display: none; }
+  #editor .ed-row { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; align-items: center; }
+  #editor button, #editor select { font: 12px Georgia, serif; color: #f2ead6; background: rgba(255,255,255,.08);
+    border: 1px solid rgba(242,234,214,.35); border-radius: 5px; padding: 5px 7px; cursor: pointer; }
+  #editor button.on { background: rgba(216,184,120,.45); border-color: #d8b878; }
+  #editor input[type=range] { flex: 1; accent-color: #d8b878; }
+  #editor .ed-status { font-size: 11px; opacity: .75; margin-top: 4px; word-break: break-word; }
+  #editor .ed-title { letter-spacing: .1em; font-size: 12px; opacity: .8; display: flex; justify-content: space-between; }
+  #map-tiles { margin-bottom: 10px; padding: 8px; border: 1px solid rgba(216,184,120,.6); border-radius: 6px; }
+  #map-tiles[hidden] { display: none; }
   #toast { position: fixed; left: 50%; bottom: 46px; transform: translateX(-50%); background: rgba(12,16,30,.8); padding: 8px 14px;
     border-radius: 6px; font-size: 14px; opacity: 0; transition: opacity .3s; pointer-events: none; z-index: 6; }
 </style>
 </head>
 <body>
 <canvas id="bevy" tabindex="0"></canvas>
+<div id="editor" hidden>
+  <div class="ed-title"><span>EDITOR</span><button id="ed-hide" title="Hide the panel">–</button></div>
+  <div class="ed-row"><button id="ed-tiles" title="Pick the 200 m tiles to edit on the map">Tiles…</button><button id="ed-go" title="Fly over the tiles picked">Go</button>
+    <button id="ed-paint" title="On: a finger on the right (or the left button) paints. Off: it turns the view">Paint</button></div>
+  <div class="ed-row" id="ed-brushes"></div>
+  <div class="ed-row" id="ed-ground-row"><select id="ed-ground"></select></div>
+  <div class="ed-row">Size <input id="ed-size" type="range" min="0.5" max="20" step="0.5"><span id="ed-size-v"></span></div>
+  <div class="ed-row">Strength <input id="ed-strength" type="range" min="0.05" max="1" step="0.05"><span id="ed-strength-v"></span></div>
+  <div class="ed-row"><button id="ed-undo">Undo</button><button id="ed-redo">Redo</button><button id="ed-play">Playtest</button></div>
+  <div class="ed-row"><button id="ed-save" title="Keep a draft on this device">Save draft</button><button id="ed-discard" title="Throw the draft away">Discard</button></div>
+  <div class="ed-status" id="ed-status"></div>
+</div>
 <div id="loading"><h1>WORLDSHARD</h1><p id="loading-msg">Building the world…</p><button id="loading-log" hidden>Problem log</button></div>
 <div id="saves">
   <button id="map-btn" title="Open the map and travel (M)">Map</button>
@@ -365,6 +390,8 @@
     <div class="map-wrap"><canvas id="map-canvas" width="640" height="640"></canvas><div id="map-wait">Drawing the map…</div>
       <div class="map-tools"><button id="map-in" title="Zoom in (+)">+</button><button id="map-out" title="Zoom out (−)">−</button><button id="map-me" title="Back to where you are">You</button><button id="map-all" title="The whole world">World</button></div></div>
     <div class="map-side">
+      <div id="map-tiles" hidden><div>Tap 200 m tiles to pick them for editing (zoom in to see them).</div><div id="map-tiles-n"></div>
+        <button id="map-tiles-edit">Edit these</button> <button id="map-tiles-clear">Clear</button></div>
       <div id="map-pick" hidden><div id="map-pick-text"></div><button id="map-go">Travel here</button></div>
       <div class="hint">Drag to move, pinch or scroll to zoom. Tap the map to pick any spot, or choose a place:</div>
       <div id="map-places"></div>
@@ -1045,6 +1072,7 @@
     clampView();
     drawGround();
     drawGrid();
+    edDrawTiles();
     const k = dpr;
     const data = readJson("wsPlaces");
     if (data) {
@@ -1147,6 +1175,7 @@
     mapTimer = setInterval(() => { if (!info) haveInfo(); listPlaces(); collect(); redraw(); }, 200);
   }
   function closeMap() {
+    if (window.edMapClosed) window.edMapClosed();
     mapPanel.hidden = true; window.wsMapOpen = "0"; clearInterval(mapTimer); pick = null;
     document.getElementById("map-pick").hidden = true;
     preload();
@@ -1242,6 +1271,7 @@
   cv.addEventListener("pointercancel", lift);
   function pickAt([px, py]) {
     const [x, z] = toWorld(px, py);
+    if (window.edPicking && window.edPicking()) { window.edPickTile(x, z); return; }
     pick = [x, z];
     const ew = x >= 0 ? "E" : "W", ns = z >= 0 ? "S" : "N";
     const g = gridRef(x, z);
@@ -1257,6 +1287,93 @@
     if (!mapPanel.hidden && (e.key === "-" || e.key === "_")) zoomAt(2, cv.width / 2, cv.height / 2);
     if (e.key === "Escape") { closeMap(); settingsPanel.hidden = true; }
   });
+
+  // --- the editor (?editor=1; see game/src/editor.rs): the panel's settings go to the game as one line in
+  // localStorage["worldshard-editor"]; the map picks the 200 m tiles ---
+  const EDITOR = new URLSearchParams(location.search).get("editor") === "1";
+  const ED_KEY = "worldshard-editor", ED_TILES = "worldshard-editor-tiles", TILE = 200;
+  const ed = { tiles: [], brush: "raise", ground: 0, size: 3, strength: 0.5, paint: true, cmd: "", n: 0, picking: false, playing: false };
+  try { ed.tiles = JSON.parse(localStorage.getItem(ED_TILES) || "[]"); } catch {}
+  const edSend = (cmd) => {
+    if (cmd) { ed.n += 1; ed.cmd = `${cmd}:${Date.now()}-${ed.n}`; }
+    const line = [`tiles=${ed.tiles.map((t) => t.join(",")).join(";")}`, `brush=${ed.brush}`, `ground=${ed.ground}`,
+      `size=${ed.size}`, `strength=${ed.strength}`, `paint=${ed.paint ? 1 : 0}`, `cmd=${ed.cmd}`].join("|");
+    try { localStorage.setItem(ED_KEY, line); localStorage.setItem(ED_TILES, JSON.stringify(ed.tiles)); } catch {}
+  };
+  const tileKey = (t) => t[0] + "," + t[1];
+  function edDrawTiles() {
+    if (!EDITOR || !info) return;
+    const per = (TILE / view.m) * dpr;
+    cx.save();
+    if (per >= 6 * dpr) {
+      const [wx0, wz0] = toWorld(0, 0), [wx1, wz1] = toWorld(cv.width, cv.height);
+      cx.strokeStyle = "rgba(216,184,120,.35)"; cx.lineWidth = 0.6 * dpr; cx.beginPath();
+      for (let x = Math.ceil(wx0 / TILE) * TILE; x <= wx1; x += TILE) { const [px] = toPx(x, 0); cx.moveTo(px, 0); cx.lineTo(px, cv.height); }
+      for (let z = Math.ceil(wz0 / TILE) * TILE; z <= wz1; z += TILE) { const [, py] = toPx(0, z); cx.moveTo(0, py); cx.lineTo(cv.width, py); }
+      cx.stroke();
+    }
+    cx.fillStyle = "rgba(216,184,120,.35)"; cx.strokeStyle = "#d8b878"; cx.lineWidth = 1.5 * dpr;
+    for (const t of ed.tiles) {
+      const [ax, ay] = toPx(t[0] * TILE, t[1] * TILE), [bx, by] = toPx((t[0] + 1) * TILE, (t[1] + 1) * TILE);
+      const w = Math.max(bx - ax, 3 * dpr), h = Math.max(by - ay, 3 * dpr);
+      cx.fillRect(ax, ay, w, h); cx.strokeRect(ax, ay, w, h);
+    }
+    cx.restore();
+  }
+  if (EDITOR) {
+    const panel = document.getElementById("editor");
+    panel.hidden = false;
+    const $ = (id) => document.getElementById(id);
+    const brushes = [["raise", "Raise"], ["lower", "Lower"], ["smooth", "Smooth"], ["flatten", "Flatten"], ["paint", "Paint ground"]];
+    const grounds = ["Grass", "Dry grass", "Sand", "Rock", "Snow", "Soil", "Mud", "Path", "Ash"];
+    for (const [k, label] of brushes) {
+      const b = document.createElement("button"); b.textContent = label; b.dataset.k = k;
+      b.onclick = () => { ed.brush = k; edShow(); edSend(); };
+      $("ed-brushes").appendChild(b);
+    }
+    grounds.forEach((g, i) => { const o = document.createElement("option"); o.value = i; o.textContent = g; $("ed-ground").appendChild(o); });
+    $("ed-ground").onchange = (e) => { ed.ground = Number(e.target.value); edSend(); };
+    $("ed-size").value = ed.size; $("ed-strength").value = ed.strength;
+    $("ed-size").oninput = (e) => { ed.size = Number(e.target.value); edShow(); edSend(); };
+    $("ed-strength").oninput = (e) => { ed.strength = Number(e.target.value); edShow(); edSend(); };
+    $("ed-paint").onclick = () => { ed.paint = !ed.paint; edShow(); edSend(); };
+    $("ed-undo").onclick = () => edSend("undo");
+    $("ed-redo").onclick = () => edSend("redo");
+    $("ed-play").onclick = () => { ed.playing = !ed.playing; edShow(); edSend(ed.playing ? "playtest" : "stop"); };
+    $("ed-save").onclick = () => { edSend("save"); toast("Draft saved on this device."); };
+    $("ed-discard").onclick = () => { if (confirm("Throw the draft away?")) edSend("discard"); };
+    $("ed-go").onclick = () => { if (!ed.tiles.length) { toast("Pick tiles first (Tiles…)."); return; } edSend("go"); };
+    $("ed-hide").onclick = () => { const rows = panel.querySelectorAll(".ed-row, .ed-status"); const hide = !rows[0].hidden; rows.forEach((r) => (r.hidden = hide)); };
+    $("ed-tiles").onclick = () => { ed.picking = true; openMap(); $("map-tiles").hidden = false; edTilesText(); };
+    $("map-tiles-edit").onclick = () => { ed.picking = false; $("map-tiles").hidden = true; closeMap(); edSend("go"); };
+    $("map-tiles-clear").onclick = () => { ed.tiles = []; edTilesText(); edSend(); redraw(); };
+    function edTilesText() { $("map-tiles-n").textContent = ed.tiles.length ? `${ed.tiles.length} tile(s) picked` : "No tiles picked yet."; }
+    window.edPickTile = (x, z) => {
+      const t = [Math.floor(x / TILE), Math.floor(z / TILE)], k = tileKey(t);
+      const i = ed.tiles.findIndex((u) => tileKey(u) === k);
+      if (i >= 0) ed.tiles.splice(i, 1); else if (ed.tiles.length < 9) ed.tiles.push(t); else toast("Nine tiles at most.");
+      edTilesText(); edSend(); redraw();
+    };
+    window.edPicking = () => ed.picking;
+    window.edMapClosed = () => { ed.picking = false; $("map-tiles").hidden = true; };
+    function edShow() {
+      for (const b of $("ed-brushes").children) b.classList.toggle("on", b.dataset.k === ed.brush);
+      $("ed-paint").classList.toggle("on", ed.paint);
+      $("ed-paint").textContent = ed.paint ? "Paint: on" : "Paint: off";
+      $("ed-ground-row").hidden = ed.brush !== "paint";
+      $("ed-size-v").textContent = `${ed.size} m`;
+      $("ed-strength-v").textContent = `${Math.round(ed.strength * 100)}%`;
+      $("ed-play").textContent = ed.playing ? "Stop" : "Playtest";
+      $("ed-play").classList.toggle("on", ed.playing);
+    }
+    edShow(); edSend();
+    setInterval(() => {
+      const st = String(window.wsEditor || "").split("|");
+      const kv = Object.fromEntries(st.slice(1).filter((p) => p.includes("=")).map((p) => p.split("=")));
+      const note = st[st.length - 1] && !st[st.length - 1].includes("=") ? st[st.length - 1] : "";
+      $("ed-status").textContent = st[0] ? `${st[0]} · ${kv.tiles || "no tiles"} · undo ${kv.undo || 0} · tiles edited ${kv.edited || 0}${note ? " · " + note : ""}` : "starting…";
+    }, 400);
+  }
 
   // keep keyboard focus on the game after using the buttons
   document.getElementById("bevy").addEventListener("pointerdown", (e) => e.currentTarget.focus());

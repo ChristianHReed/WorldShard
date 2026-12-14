@@ -418,11 +418,14 @@ pub fn build(t: &Terrain, cache: &mut Cache, key: VKey, cap: f64, dug: &Dug) -> 
     let n = (s / c).round() as usize;
     // the columns' heights (in cubes), with one more column all round
     let g = n + 2;
+    // (where the editor has sculpted, its heights; see `sculpt`)
+    let edited = dug.edits.touches([x0 - c, z0 - c, x0 + s + c, z0 + s + c]);
+    let height_of = |x: f64, z: f64| if edited { dug.edits.height_at(x, z).unwrap_or_else(|| lat.height(x, z)) } else { lat.height(x, z) };
     let mut hh = vec![0i32; g * g];
     for j in 0..g {
         for i in 0..g {
             let (x, z) = (x0 + (i as f64 - 0.5) * c, z0 + (j as f64 - 0.5) * c);
-            hh[j * g + i] = (lat.height(x, z) / c).round() as i32;
+            hh[j * g + i] = (height_of(x, z) / c).round() as i32;
         }
     }
     let hc = |i: usize, j: usize| hh[(j + 1) * g + i + 1];
@@ -431,13 +434,28 @@ pub fn build(t: &Terrain, cache: &mut Cache, key: VKey, cap: f64, dug: &Dug) -> 
     let mut soil_key = vec![0u32; n * n];
     for j in 0..n {
         for i in 0..n {
-            let lk = lat.look(x0 + (i as f64 + 0.5) * c, z0 + (j as f64 + 0.5) * c);
-            top_key[j * n + i] = quantise(lk.c);
+            let (px, pz) = (x0 + (i as f64 + 0.5) * c, z0 + (j as f64 + 0.5) * c);
+            let lk = lat.look(px, pz);
+            let painted = if edited { dug.edits.paint_at(px, pz) } else { None };
+            top_key[j * n + i] = match painted {
+                Some(gnd) => quantise(painted_colour(gnd, px, pz)),
+                None => quantise(lk.c),
+            };
             soil_key[j * n + i] = quantise(lk.soil);
         }
     }
     let mut out = Mesher { m: MeshData::default(), cx, cz };
-    let look_at = |x: f64, z: f64| lat.look(x, z);
+    // the ground's look at a point; where sculpted, its slope from the sculpted heights
+    let look_at = |x: f64, z: f64| {
+        let mut lk = lat.look(x, z);
+        if edited && dug.edits.height_at(x, z).is_some() {
+            let st = c.max(0.4);
+            let (dx, dz) = ((height_of(x + st, z) - height_of(x - st, z)) / (2.0 * st), (height_of(x, z + st) - height_of(x, z - st)) / (2.0 * st));
+            let l = (dx * dx + 1.0 + dz * dz).sqrt();
+            lk.n = [(-dx / l) as f32, (1.0 / l) as f32, (-dz / l) as f32];
+        }
+        lk
+    };
     let water = water_mesh(&lat, &hh, x0, z0, c, n, cx, cz);
     if let Some(m) = dug_mesh {
         return VChunk { key, centre: [cx, cz], mesh: Some(m), water };
@@ -553,6 +571,29 @@ pub fn build(t: &Terrain, cache: &mut Cache, key: VKey, cap: f64, dug: &Dug) -> 
         }
     }
     VChunk { key, centre: [cx, cz], mesh: (!out.m.is_empty()).then_some(out.m), water }
+}
+
+/// A painted ground type's colour (linear) at a point: its own, a little varied cube to cube.
+fn painted_colour(g: u8, x: f64, z: f64) -> [f32; 3] {
+    let c = crate::sculpt::GROUNDS[(g as usize).min(crate::sculpt::GROUNDS.len() - 1)].1;
+    let h = ((x * 12.9898 + z * 78.233).sin() * 43758.5453).fract().abs() as f32;
+    let v = 0.94 + 0.12 * h;
+    let l = lin3([c[0] * v, c[1] * v, c[2] * v]);
+    [l[0], l[1], l[2]]
+}
+
+/// The generator's tops of a finest chunk's 40 × 40 columns (metres, not rounded): where the editor starts from.
+pub(crate) fn generated_tops(t: &Terrain, cache: &mut Cache, key: VKey) -> Vec<f32> {
+    let (x0, z0) = key.corner();
+    let s = key.size();
+    let lat = Lattice::new(t, cache, [x0 - 1.0, z0 - 1.0, x0 + s + 1.0, z0 + s + 1.0], [x0, z0, x0 + s, z0 + s]);
+    let mut v = Vec::with_capacity(N0 * N0);
+    for j in 0..N0 {
+        for i in 0..N0 {
+            v.push(lat.height(x0 + (i as f64 + 0.5) * C0, z0 + (j as f64 + 0.5) * C0) as f32);
+        }
+    }
+    v
 }
 
 /// The water's level is rounded to the finest cubes (10 cm) whatever the chunk's cubes, so the water is level
@@ -684,6 +725,7 @@ const DUG_SKIRT: i32 = 4;
 
 /// A finest chunk (4 m, 10 cm cubes) that has been dug: every cube in it, from `DIG_CUBES` below its lowest column
 /// up to its highest, as bits, and how its columns looked before.
+#[derive(Clone)]
 pub struct DugChunk {
     y0: i32,
     ny: i32,
@@ -699,7 +741,7 @@ pub struct DugChunk {
 }
 
 impl DugChunk {
-    fn new(t: &Terrain, cache: &mut Cache, key: VKey) -> DugChunk {
+    fn new(t: &Terrain, cache: &mut Cache, key: VKey, edits: &crate::sculpt::Edits) -> DugChunk {
         let (x0, z0) = key.corner();
         let s = key.size();
         let lat = Lattice::new(t, cache, [x0 - 1.0, z0 - 1.0, x0 + s + 1.0, z0 + s + 1.0], [x0, z0, x0 + s, z0 + s]);
@@ -707,15 +749,20 @@ impl DugChunk {
         let mut hh = vec![0i32; g * g];
         for j in 0..g {
             for i in 0..g {
-                hh[j * g + i] = (lat.height(x0 + (i as f64 - 0.5) * C0, z0 + (j as f64 - 0.5) * C0) / C0).round() as i32;
+                let (x, z) = (x0 + (i as f64 - 0.5) * C0, z0 + (j as f64 - 0.5) * C0);
+                hh[j * g + i] = (edits.height_at(x, z).unwrap_or_else(|| lat.height(x, z)) / C0).round() as i32;
             }
         }
         let (mut top, mut soil, mut nrm, mut uv) = (Vec::with_capacity(N0 * N0), Vec::with_capacity(N0 * N0), Vec::with_capacity(N0 * N0), Vec::with_capacity(N0 * N0));
         let (mut lo, mut hi) = (i32::MAX, i32::MIN);
         for j in 0..N0 {
             for i in 0..N0 {
-                let lk = lat.look(x0 + (i as f64 + 0.5) * C0, z0 + (j as f64 + 0.5) * C0);
-                top.push(quantise(lk.c));
+                let (px, pz) = (x0 + (i as f64 + 0.5) * C0, z0 + (j as f64 + 0.5) * C0);
+                let lk = lat.look(px, pz);
+                top.push(match edits.paint_at(px, pz) {
+                    Some(gnd) => quantise(painted_colour(gnd, px, pz)),
+                    None => quantise(lk.c),
+                });
                 soil.push(quantise(lk.soil));
                 nrm.push(lk.n);
                 uv.push(lk.uv);
@@ -779,9 +826,11 @@ impl DugChunk {
 }
 
 /// Every chunk of ground that has been dug.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Dug {
     pub chunks: std::collections::HashMap<VKey, DugChunk>,
+    /// the editor's sculpting and painting (see `sculpt`); its running count and changed squares also tell of digs
+    pub edits: crate::sculpt::Edits,
 }
 
 /// What a dig took out: each cube's middle (world metres) and colour (linear), and the chunks it changed.
@@ -815,7 +864,8 @@ impl Dug {
         for kz in j0.div_euclid(n)..=j1.div_euclid(n) {
             for kx in i0.div_euclid(n)..=i1.div_euclid(n) {
                 let k = VKey { level: 0, ix: kx, iz: kz };
-                self.chunks.entry(k).or_insert_with(|| DugChunk::new(t, cache, k));
+                let edits = &self.edits;
+                self.chunks.entry(k).or_insert_with(|| DugChunk::new(t, cache, k, edits));
                 out.chunks.push(k);
             }
         }
@@ -842,6 +892,8 @@ impl Dug {
                 ch.gen += 1;
             }
         }
+        self.edits.rev += 1;
+        self.edits.changed.push((self.edits.rev, [centre[0] - r - C0, centre[2] - r - C0, centre[0] + r + C0, centre[2] + r + C0]));
         out
     }
 
@@ -855,7 +907,10 @@ impl Dug {
     /// where it hasn't): what to stand on.
     pub fn ground(&self, x: f64, z: f64, from_y: f64) -> Option<f64> {
         let (k, i, j) = locate(cube_of(x), cube_of(z));
-        let ch = self.chunks.get(&k)?;
+        let Some(ch) = self.chunks.get(&k) else {
+            // sculpted but not dug: the sculpted top, in cubes
+            return self.edits.height_at(x, z).map(|h| (h / C0).round() * C0);
+        };
         let mut y = ((from_y / C0).floor() as i32).min(ch.y0 + ch.ny);
         while y >= ch.y0 {
             if ch.solid(i, j, y) {
