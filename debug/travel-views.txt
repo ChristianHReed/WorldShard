@@ -1,1 +1,1 @@
-vox-views.json
+stage-views.json
