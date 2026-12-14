@@ -86,6 +86,13 @@ Design note: `world-design/quarter-size-and-islands.md` in the WorldShard projec
 - **Terrain Diffusion on the main island:** set aside (at full strength it overrode the regions; scaled by region it was barely visible). The work stays on the `terrain-diffusion` branch.
 - **New islands (first pass):** five, of 15–35 km, 200–300 km off the coast (first placed 60–90 km out; the designer moved them further), each its own kind: Frostholm (off the North, cold), Ember Isle (off the Northeast, a young volcano), Hammerfall (off the Southeast, a crater lagoon), Sunreef (off the South, warm and low) and Mistwood (off the Northwest, rain forest). Terrain Diffusion shapes their ground; reached by fast travel and flying until there are boats.
 
+## Decisions (2026-12-13): the terrain editor and the all-voxel world
+Plan: `world-design/terrain-editor-plan.md` in the WorldShard project. The whole game made with the voxel engine (ground, water and every asset); the world loads in base tiles; the designer edits it by selected tiles with brushes, and voxel builds become assets or brushes.
+- **Voxel size:** 10 cm up close, bigger further off. **Base tile:** 200 m (25 to a 5 km grid square). **Who edits:** the designer only, a dev tool.
+- **Saving:** in the editor, Save (a draft) and Save and replace on main, which writes the tiles straight to the repo with a GitHub token pasted once per device.
+- **Order:** voxel ground and 200 m tiles first (stage 1, #33), then the editor; first brushes: sculpt, paint ground types, place and scatter, water; playtest in the first editor; today's models converted to voxel builds as starting points, to be remade; an empty workbench for builds; iPad (touch and Pencil) and computer.
+- **Stage 1 (#33):** the voxel ground round the player in 200 m tiles, with digging in 10 cm cubes (first pass: 10 cm within about 20 m, 25 cm to 50 m, 1 m to 200 m, 2.5 m to the edge of the 3 × 3 tiles; steep chunks take bigger cubes). Far land stays smooth.
+
 ## Phases
 | # | Phase | Playable at the end |
 |---|---|---|
