@@ -14,6 +14,7 @@ use bevy::prelude::*;
 use worldshard::meshgen;
 use worldshard::voxground::{self, Cache, VKey, Zone};
 
+use crate::breaking::Breakage;
 use crate::{now_ms, page_set_text, switched_off, to_mesh, Anchor, GameWorld, Mats, Player, Quality, Streamer};
 
 /// Higher than this over the ground, no voxel ground (back below `ABOVE_ON`).
@@ -33,6 +34,8 @@ pub struct VoxGround {
     /// (for the page) built, wanted, triangles
     shown: (usize, usize),
     tris: HashMap<VKey, usize>,
+    /// each finest chunk's dig count when it was built (see `Dug::gen`)
+    gens: HashMap<VKey, u32>,
 }
 
 fn inside(r: &[f64; 4], x0: f64, z0: f64, x1: f64, z1: f64) -> bool {
@@ -52,6 +55,7 @@ pub fn stream_voxels(
     mut vis: Query<&mut Visibility>,
     mut off: Local<Option<bool>>,
     time: Res<Time>,
+    bk: Res<Breakage>,
 ) {
     let t = &w.0;
     let switched = *off.get_or_insert_with(|| switched_off("vox"));
@@ -81,15 +85,28 @@ pub fn stream_voxels(
     let t0 = now_ms();
     let want = std::mem::take(&mut vg.want);
     let mut changed = false;
+    // chunks dug since they were built: built again now, in place (nothing else waits on them)
+    let redo: Vec<VKey> = vg.chunks.keys().filter(|k| k.level == 0 && bk.ground.gen(k) != vg.gens.get(k).copied().unwrap_or(0)).copied().collect();
+    for k in redo {
+        if let Some(e) = vg.chunks.remove(&k) {
+            commands.entity(e).despawn();
+        }
+    }
     for k in &want {
         if vg.chunks.contains_key(k) {
             continue;
         }
-        if now_ms() - t0 > budget {
-            break;
+        let dug_here = k.level == 0 && bk.ground.gen(k) > 0;
+        if now_ms() - t0 > budget && !dug_here {
+            continue;
         }
-        let ch = voxground::build(t, &mut vg.cache, *k, cap);
-        let e = commands.spawn((Anchor { x: ch.centre[0], y: 0.0, z: ch.centre[1] }, Transform::default(), Visibility::Hidden)).id();
+        let ch = voxground::build(t, &mut vg.cache, *k, cap, &bk.ground);
+        vg.gens.insert(*k, bk.ground.gen(k));
+        let shown_now = vg.active.is_some_and(|r| {
+            let (x0, z0) = k.corner();
+            inside(&r, x0, z0, x0 + k.size(), z0 + k.size())
+        });
+        let e = commands.spawn((Anchor { x: ch.centre[0], y: 0.0, z: ch.centre[1] }, Transform::default(), if shown_now { Visibility::Inherited } else { Visibility::Hidden })).id();
         let tris = ch.mesh.as_ref().map_or(0, |m| m.triangle_count());
         if let Some(m) = ch.mesh {
             let (mesh, aabb) = to_mesh(m);
@@ -118,6 +135,7 @@ pub fn stream_voxels(
             commands.entity(e).despawn();
         }
         vg.tris.remove(&k);
+        vg.gens.remove(&k);
         changed = true;
     }
     let active = if all_built { zone.map(|z| z.rect()) } else { vg.active };

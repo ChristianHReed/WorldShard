@@ -144,6 +144,8 @@ impl Detail {
     pub const FULL: Detail = Detail { near: [20.0, 50.0, 200.0], tiles: 1, cap: 600.0 };
     /// Phones (first pass): the same square, coarser sooner.
     pub const PHONE: Detail = Detail { near: [14.0, 36.0, 120.0], tiles: 1, cap: 400.0 };
+    /// Lite quality (first pass): coarse soon, but still the voxel ground (dug ground is drawn by it).
+    pub const LITE: Detail = Detail { near: [8.0, 20.0, 60.0], tiles: 1, cap: 250.0 };
 }
 
 /// The chunks to draw round (x, z), nearest first: each tile of the zone, split into finer chunks near the player.
@@ -392,8 +394,11 @@ pub fn cube_for(key: &VKey, relief: f64, cap: f64) -> f64 {
     best
 }
 
-/// Builds one chunk of voxel ground (with at most `cap` steps: see [`cube_for`]).
-pub fn build(t: &Terrain, cache: &mut Cache, key: VKey, cap: f64) -> VChunk {
+/// Builds one chunk of voxel ground (with at most `cap` steps: see [`cube_for`]); a dug one from its cubes.
+pub fn build(t: &Terrain, cache: &mut Cache, key: VKey, cap: f64, dug: &Dug) -> VChunk {
+    if let Some(m) = dug.mesh(&key) {
+        return VChunk { key, centre: [key.centre().0, key.centre().1], mesh: Some(m) };
+    }
     let (x0, z0) = key.corner();
     let s = key.size();
     let (cx, cz) = key.centre();
@@ -525,6 +530,365 @@ pub fn build(t: &Terrain, cache: &mut Cache, key: VKey, cap: f64) -> VChunk {
     VChunk { key, centre: [cx, cz], mesh: (!out.m.is_empty()).then_some(out.m) }
 }
 
+// ── digging ──
+
+/// Cubes (10 cm) to a side of a finest chunk.
+const N0: usize = 40;
+/// The finest cube (metres).
+const C0: f64 = 0.1;
+/// How deep the ground can be dug below a chunk's lowest column (cubes: 3 m).
+const DIG_CUBES: i32 = 30;
+/// How far a dug chunk's skirts hang below the tops of the undug ground next to it (cubes).
+const DUG_SKIRT: i32 = 4;
+
+/// A finest chunk (4 m, 10 cm cubes) that has been dug: every cube in it, from `DIG_CUBES` below its lowest column
+/// up to its highest, as bits, and how its columns looked before.
+pub struct DugChunk {
+    y0: i32,
+    ny: i32,
+    bits: Vec<u64>,
+    /// the columns' tops before digging (cubes), with one more column all round
+    hh: Vec<i32>,
+    top: Vec<u32>,
+    soil: Vec<u32>,
+    nrm: Vec<[f32; 3]>,
+    uv: Vec<[f32; 2]>,
+    /// counts up each time it is dug, so the game knows to build it again
+    pub gen: u32,
+}
+
+impl DugChunk {
+    fn new(t: &Terrain, cache: &mut Cache, key: VKey) -> DugChunk {
+        let (x0, z0) = key.corner();
+        let s = key.size();
+        let lat = Lattice::new(t, cache, [x0 - 1.0, z0 - 1.0, x0 + s + 1.0, z0 + s + 1.0], [x0, z0, x0 + s, z0 + s]);
+        let g = N0 + 2;
+        let mut hh = vec![0i32; g * g];
+        for j in 0..g {
+            for i in 0..g {
+                hh[j * g + i] = (lat.height(x0 + (i as f64 - 0.5) * C0, z0 + (j as f64 - 0.5) * C0) / C0).round() as i32;
+            }
+        }
+        let (mut top, mut soil, mut nrm, mut uv) = (Vec::with_capacity(N0 * N0), Vec::with_capacity(N0 * N0), Vec::with_capacity(N0 * N0), Vec::with_capacity(N0 * N0));
+        let (mut lo, mut hi) = (i32::MAX, i32::MIN);
+        for j in 0..N0 {
+            for i in 0..N0 {
+                let lk = lat.look(x0 + (i as f64 + 0.5) * C0, z0 + (j as f64 + 0.5) * C0);
+                top.push(quantise(lk.c));
+                soil.push(quantise(lk.soil));
+                nrm.push(lk.n);
+                uv.push(lk.uv);
+                let h = hh[(j + 1) * g + i + 1];
+                lo = lo.min(h);
+                hi = hi.max(h);
+            }
+        }
+        let y0 = lo - DIG_CUBES;
+        let ny = (hi - y0).max(1);
+        let mut ch = DugChunk { y0, ny, bits: vec![0u64; (N0 * N0 * ny as usize).div_ceil(64)], hh, top, soil, nrm, uv, gen: 0 };
+        for j in 0..N0 {
+            for i in 0..N0 {
+                for y in y0..ch.h(i, j) {
+                    let b = ch.idx(i, j, y);
+                    ch.bits[b / 64] |= 1 << (b % 64);
+                }
+            }
+        }
+        ch
+    }
+    fn idx(&self, i: usize, j: usize, y: i32) -> usize {
+        (j * N0 + i) * self.ny as usize + (y - self.y0) as usize
+    }
+    /// Is the cube at (i, j) in the chunk, `y` cubes up from sea level, solid?
+    pub fn solid(&self, i: usize, j: usize, y: i32) -> bool {
+        if y < self.y0 {
+            return true;
+        }
+        if y >= self.y0 + self.ny {
+            return false;
+        }
+        let b = self.idx(i, j, y);
+        self.bits[b / 64] >> (b % 64) & 1 == 1
+    }
+    /// Take a cube out (true if there was one).
+    fn clear(&mut self, i: usize, j: usize, y: i32) -> bool {
+        if !self.solid(i, j, y) || y < self.y0 {
+            return false;
+        }
+        let b = self.idx(i, j, y);
+        self.bits[b / 64] &= !(1 << (b % 64));
+        true
+    }
+    /// The column's top before digging (cubes).
+    fn h(&self, i: usize, j: usize) -> i32 {
+        self.hh[(j + 1) * (N0 + 2) + i + 1]
+    }
+    /// The same, for the column next to the chunk too (i, j from -1 to N0).
+    fn hb(&self, i: i64, j: i64) -> i32 {
+        self.hh[((j + 1) as usize) * (N0 + 2) + (i + 1) as usize]
+    }
+    /// The cube's colour key: the top cube of a column in the ground's colour, the rest soil.
+    fn colour(&self, i: usize, j: usize, y: i32) -> u32 {
+        if y == self.h(i, j) - 1 {
+            self.top[j * N0 + i]
+        } else {
+            self.soil[j * N0 + i]
+        }
+    }
+}
+
+/// Every chunk of ground that has been dug.
+#[derive(Default)]
+pub struct Dug {
+    pub chunks: std::collections::HashMap<VKey, DugChunk>,
+}
+
+/// What a dig took out: each cube's middle (world metres) and colour (linear), and the chunks it changed.
+#[derive(Default)]
+pub struct Carved {
+    pub cubes: Vec<([f64; 3], [f32; 3])>,
+    pub chunks: Vec<VKey>,
+}
+
+/// The finest cube a coordinate (metres) is in, counted from the world's middle.
+fn cube_of(v: f64) -> i64 {
+    (v / C0).floor() as i64
+}
+
+/// The finest chunk a column of cubes is in, and the column's place in it.
+fn locate(gi: i64, gj: i64) -> (VKey, usize, usize) {
+    let n = N0 as i64;
+    (VKey { level: 0, ix: gi.div_euclid(n), iz: gj.div_euclid(n) }, gi.rem_euclid(n) as usize, gj.rem_euclid(n) as usize)
+}
+
+impl Dug {
+    /// Dig out the cubes whose middles are within `r` of `centre` (world metres). Every chunk it reaches (and the
+    /// ones a cube further) becomes diggable the first time. Digging only takes cubes away, so the same digs in any
+    /// order leave the same ground.
+    pub fn carve(&mut self, t: &Terrain, cache: &mut Cache, centre: [f64; 3], r: f64) -> Carved {
+        let (i0, i1) = (cube_of(centre[0] - r) - 1, cube_of(centre[0] + r) + 1);
+        let (j0, j1) = (cube_of(centre[2] - r) - 1, cube_of(centre[2] + r) + 1);
+        let (y0, y1) = ((((centre[1] - r) / C0).floor() as i32), (((centre[1] + r) / C0).floor() as i32));
+        let n = N0 as i64;
+        let mut out = Carved::default();
+        for kz in j0.div_euclid(n)..=j1.div_euclid(n) {
+            for kx in i0.div_euclid(n)..=i1.div_euclid(n) {
+                let k = VKey { level: 0, ix: kx, iz: kz };
+                self.chunks.entry(k).or_insert_with(|| DugChunk::new(t, cache, k));
+                out.chunks.push(k);
+            }
+        }
+        for gj in j0..=j1 {
+            for gi in i0..=i1 {
+                let (k, i, j) = locate(gi, gj);
+                let ch = self.chunks.get_mut(&k).expect("made diggable above");
+                for y in y0..=y1 {
+                    let p = [(gi as f64 + 0.5) * C0, (y as f64 + 0.5) * C0, (gj as f64 + 0.5) * C0];
+                    let d = ((p[0] - centre[0]).powi(2) + (p[1] - centre[1]).powi(2) + (p[2] - centre[2]).powi(2)).sqrt();
+                    if d > r || y <= ch.y0 {
+                        continue;
+                    }
+                    let colour = ch.colour(i, j, y);
+                    if ch.clear(i, j, y) {
+                        let c = colour_of(colour);
+                        out.cubes.push((p, [c[0], c[1], c[2]]));
+                    }
+                }
+            }
+        }
+        for k in &out.chunks {
+            if let Some(ch) = self.chunks.get_mut(k) {
+                ch.gen += 1;
+            }
+        }
+        out
+    }
+
+    /// Is the finest cube at (x, y, z) (world metres) solid? None where its chunk hasn't been dug.
+    pub fn solid(&self, x: f64, y: f64, z: f64) -> Option<bool> {
+        let (k, i, j) = locate(cube_of(x), cube_of(z));
+        Some(self.chunks.get(&k)?.solid(i, j, (y / C0).floor() as i32))
+    }
+
+    /// The top of the ground in the column at (x, z), at or below `from_y`, where its chunk has been dug (None
+    /// where it hasn't): what to stand on.
+    pub fn ground(&self, x: f64, z: f64, from_y: f64) -> Option<f64> {
+        let (k, i, j) = locate(cube_of(x), cube_of(z));
+        let ch = self.chunks.get(&k)?;
+        let mut y = ((from_y / C0).floor() as i32).min(ch.y0 + ch.ny);
+        while y >= ch.y0 {
+            if ch.solid(i, j, y) {
+                return Some((y + 1) as f64 * C0);
+            }
+            y -= 1;
+        }
+        Some(ch.y0 as f64 * C0)
+    }
+
+    /// The bottom of a hole dug in the column at (x, z): None where nothing has been dug out of its top.
+    pub fn dug_ground(&self, x: f64, z: f64) -> Option<f64> {
+        let (k, i, j) = locate(cube_of(x), cube_of(z));
+        let ch = self.chunks.get(&k)?;
+        let h = ch.h(i, j);
+        if ch.solid(i, j, h - 1) {
+            return None;
+        }
+        self.ground(x, z, (h - 1) as f64 * C0)
+    }
+
+    /// The changes count of a finest chunk (0 if it hasn't been dug).
+    pub fn gen(&self, k: &VKey) -> u32 {
+        self.chunks.get(k).map_or(0, |c| c.gen)
+    }
+
+    /// The mesh of a dug chunk (positions from its middle), or None if it hasn't been dug.
+    pub fn mesh(&self, key: &VKey) -> Option<MeshData> {
+        let ch = self.chunks.get(key)?;
+        let (x0, z0) = key.corner();
+        let (cx, cz) = key.centre();
+        let n = N0 as i64;
+        let (bi, bj) = (key.ix * n, key.iz * n);
+        // solidity of any cube by the chunk (i, j from -1 to N0). Next to ground that hasn't been dug, the faces
+        // go a few cubes below its top (skirts).
+        let solid = |i: i64, y: i32, j: i64, face: bool| -> bool {
+            if (0..n).contains(&i) && (0..n).contains(&j) {
+                return ch.solid(i as usize, j as usize, y);
+            }
+            let (k, a, b) = locate(bi + i, bj + j);
+            match self.chunks.get(&k) {
+                Some(nb) => nb.solid(a, b, y),
+                None => y < ch.hb(i, j) - if face { DUG_SKIRT } else { 0 },
+            }
+        };
+        let mut ylo = ch.y0;
+        for (dx, dz) in [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)] {
+            if let Some(nb) = self.chunks.get(&VKey { level: 0, ix: key.ix + dx, iz: key.iz + dz }) {
+                ylo = ylo.min(nb.y0);
+            }
+        }
+        let yhi = ch.y0 + ch.ny;
+        let mut out = Mesher { m: MeshData::default(), cx, cz };
+        let up = [0.0f32, 1.0, 0.0];
+        let soil_uv = [0.0f32, 0.6];
+        // flat faces: up and down, one layer at a time
+        let mut mask = vec![0u64; N0 * N0];
+        for y in ylo..yhi {
+            for (dy, plane) in [(1i32, (y + 1) as f64 * C0), (-1, y as f64 * C0)] {
+                let mut any = false;
+                for j in 0..N0 {
+                    for i in 0..N0 {
+                        let s = ch.solid(i, j, y) && !ch.solid(i, j, y + dy);
+                        // (the top cube's top keeps the ground's slope for its light: a flag in the key)
+                        mask[j * N0 + i] = if s {
+                            any = true;
+                            let top = dy == 1 && y == ch.h(i, j) - 1;
+                            ch.colour(i, j, y) as u64 | (top as u64) << 32
+                        } else {
+                            0
+                        };
+                    }
+                }
+                if !any {
+                    continue;
+                }
+                for (a0, a1, b0, b1, key) in greedy(&mut mask, N0, N0) {
+                    let (xa, xb, za, zb) = (x0 + a0 as f64 * C0, x0 + a1 as f64 * C0, z0 + b0 as f64 * C0, z0 + b1 as f64 * C0);
+                    let col = colour_of(key as u32);
+                    let top = key >> 32 & 1 == 1;
+                    let (nr, uv) = if top { (ch.nrm[b0 * N0 + a0], ch.uv[b0 * N0 + a0]) } else { (up, soil_uv) };
+                    if dy == 1 {
+                        out.quad([[xa, plane, za], [xa, plane, zb], [xb, plane, zb], [xb, plane, za]], [nr; 4], col, [uv; 4]);
+                    } else {
+                        out.quad([[xa, plane, za], [xb, plane, za], [xb, plane, zb], [xa, plane, zb]], [[0.0, -1.0, 0.0]; 4], col, [soil_uv; 4]);
+                    }
+                }
+            }
+        }
+        // upright faces: across x, then across z, one slice at a time (a runs along the slice, b up)
+        let rows = (yhi - ylo) as usize;
+        let mut mask = vec![0u64; N0 * rows];
+        for (dx, dz) in [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)] {
+            let nrm = [dx as f32, 0.0, dz as f32];
+            for slice in 0..n {
+                let mut any = false;
+                for b in 0..rows {
+                    let y = ylo + b as i32;
+                    for a in 0..n {
+                        let (i, j) = if dx != 0 { (slice, a) } else { (a, slice) };
+                        let s = solid(i, y, j, false) && !solid(i + dx, y, j + dz, true);
+                        mask[b * N0 + a as usize] = if s {
+                            any = true;
+                            ch.colour(i as usize, j as usize, y) as u64
+                        } else {
+                            0
+                        };
+                    }
+                }
+                if !any {
+                    continue;
+                }
+                let plane = if dx == 1 {
+                    x0 + (slice + 1) as f64 * C0
+                } else if dx == -1 {
+                    x0 + slice as f64 * C0
+                } else if dz == 1 {
+                    z0 + (slice + 1) as f64 * C0
+                } else {
+                    z0 + slice as f64 * C0
+                };
+                for (a0, a1, b0, b1, key) in greedy(&mut mask, N0, rows) {
+                    let (lo, hi) = ((ylo + b0 as i32) as f64 * C0, (ylo + b1 as i32) as f64 * C0);
+                    let col = colour_of(key as u32);
+                    let (p0, p1) = if dx != 0 { (z0 + a0 as f64 * C0, z0 + a1 as f64 * C0) } else { (x0 + a0 as f64 * C0, x0 + a1 as f64 * C0) };
+                    let ps = match (dx, dz) {
+                        (1, _) => [[plane, lo, p0], [plane, hi, p0], [plane, hi, p1], [plane, lo, p1]],
+                        (-1, _) => [[plane, lo, p0], [plane, lo, p1], [plane, hi, p1], [plane, hi, p0]],
+                        (_, 1) => [[p0, lo, plane], [p1, lo, plane], [p1, hi, plane], [p0, hi, plane]],
+                        _ => [[p0, lo, plane], [p0, hi, plane], [p1, hi, plane], [p1, lo, plane]],
+                    };
+                    out.quad(ps, [nrm; 4], col, [soil_uv; 4]);
+                }
+            }
+        }
+        (!out.m.is_empty()).then_some(out.m)
+    }
+}
+
+/// The fewest rectangles of one key in a mask (`na` across, `nb` down; 0 is empty), clearing it as it goes:
+/// (a0, a1, b0, b1, key), end-exclusive.
+fn greedy(mask: &mut [u64], na: usize, nb: usize) -> Vec<(usize, usize, usize, usize, u64)> {
+    let mut out = Vec::new();
+    for b in 0..nb {
+        let mut a = 0;
+        while a < na {
+            let k = mask[b * na + a];
+            if k == 0 {
+                a += 1;
+                continue;
+            }
+            let mut a1 = a + 1;
+            while a1 < na && mask[b * na + a1] == k {
+                a1 += 1;
+            }
+            let mut b1 = b + 1;
+            'rows: while b1 < nb {
+                for aa in a..a1 {
+                    if mask[b1 * na + aa] != k {
+                        break 'rows;
+                    }
+                }
+                b1 += 1;
+            }
+            for bb in b..b1 {
+                mask[bb * na + a..bb * na + a1].fill(0);
+            }
+            out.push((a, a1, b, b1, k));
+            a = a1;
+        }
+    }
+    out
+}
+
 /// The height of the voxel ground's top at (x, z) for a chunk of `level` (metres): the ground as the terrain
 /// draws it, rounded to the level's cubes.
 pub fn top_at(t: &Terrain, level: u8, x: f64, z: f64) -> f64 {
@@ -583,7 +947,7 @@ mod tests {
         let (sx, sz) = crate::meshgen::spawn_point();
         for level in 0..4u8 {
             let k = VKey::of(level, sx, sz);
-            let ch = build(&t, &mut Cache::default(), k, Detail::FULL.cap);
+            let ch = build(&t, &mut Cache::default(), k, Detail::FULL.cap, &Dug::default());
             let m = ch.mesh.expect("faces");
             assert_eq!(m.positions.len(), m.uvs.len());
             assert_eq!(m.indices.len() % 6, 0);
@@ -639,7 +1003,7 @@ mod measure {
                 let (mut tris, mut tot, mut max) = (0usize, 0.0f64, 0.0f64);
                 for k in &keys {
                     let t0 = std::time::Instant::now();
-                    let ch = build(&t, &mut cache, *k, detail.cap);
+                    let ch = build(&t, &mut cache, *k, detail.cap, &Dug::default());
                     let ms = t0.elapsed().as_secs_f64() * 1000.0;
                     tot += ms;
                     max = max.max(ms);
@@ -667,5 +1031,77 @@ mod views {
         for p in crate::places::places(&t) {
             println!("{} {:.0} {:.0} ground {:.0}", p.name, p.x, p.z, crate::meshgen::drawn_height(&t, p.x, p.z));
         }
+    }
+}
+
+#[cfg(test)]
+mod dig_tests {
+    use super::*;
+
+    #[test]
+    fn digging_takes_cubes_out_and_you_stand_in_the_hole() {
+        let t = Terrain::new();
+        let mut cache = Cache::default();
+        let mut dug = Dug::default();
+        let (x, z) = crate::meshgen::spawn_point();
+        let (x, z) = (x + 1.37, z - 2.11);
+        let top = top_at(&t, 0, x, z);
+        assert!(dug.ground(x, z, top + 1.0).is_none() && dug.dug_ground(x, z).is_none());
+        // four blows straight down, each on the bottom of the hole so far
+        let mut litres = 0;
+        for _ in 0..4 {
+            let bottom = dug.ground(x, z, top + 1.0).unwrap_or(top);
+            let c = dug.carve(&t, &mut cache, [x, bottom, z], 0.45);
+            assert!(!c.cubes.is_empty() && !c.chunks.is_empty());
+            litres += c.cubes.len();
+        }
+        let bottom = dug.ground(x, z, top + 1.0).unwrap();
+        assert!(top - bottom > 1.0, "hole {:.2} m deep", top - bottom);
+        assert_eq!(dug.dug_ground(x, z), Some(bottom));
+        // a 10 cm cube is a litre: four balls of 0.45 m, overlapping, are a few hundred litres
+        assert!((300..1600).contains(&litres), "{litres} litres");
+        // the same digs again change nothing
+        let again = dug.carve(&t, &mut cache, [x, top, z], 0.45);
+        assert!(again.cubes.is_empty());
+        // ground beside the hole is untouched
+        assert_eq!(dug.dug_ground(x + 1.5, z), None);
+        // it can't be dug below its bottom layer
+        for _ in 0..60 {
+            let b = dug.ground(x, z, top + 1.0).unwrap();
+            dug.carve(&t, &mut cache, [x, b, z], 0.45);
+        }
+        let floor = dug.ground(x, z, top + 1.0).unwrap();
+        assert!(top - floor < 4.6 && top - floor > 2.5, "floor {:.2} below", top - floor);
+    }
+
+    #[test]
+    fn a_dug_chunk_is_closed_and_wound_right() {
+        let t = Terrain::new();
+        let mut cache = Cache::default();
+        let mut dug = Dug::default();
+        let (x, z) = crate::meshgen::spawn_point();
+        // a hole right on a chunk's corner: four chunks dug, each drawn
+        let (cx, cz) = ((x / 4.0).floor() * 4.0, (z / 4.0).floor() * 4.0);
+        let top = top_at(&t, 0, cx, cz);
+        let c = dug.carve(&t, &mut cache, [cx, top, cz], 0.6);
+        assert!(c.chunks.len() >= 4);
+        for k in &c.chunks {
+            let m = dug.mesh(k).expect("faces");
+            for q in m.indices.chunks(3) {
+                let [a, b, cc] = [q[0], q[1], q[2]].map(|v| m.positions[v as usize]);
+                let (u, v) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [cc[0] - a[0], cc[1] - a[1], cc[2] - a[2]]);
+                let cr = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+                let nn = m.normals[q[0] as usize];
+                assert!(cr[0] * nn[0] + cr[1] * nn[1] + cr[2] * nn[2] > 0.0);
+            }
+            // the hole's floor and walls are there: faces below the ground's top
+            assert!(m.positions.iter().any(|p| (p[1] as f64) < top - 0.3));
+        }
+        // a chunk that wasn't dug has no mesh of its own here
+        assert!(dug.mesh(&VKey::of(0, cx + 20.0, cz)).is_none());
+        // and building it goes the dug way
+        let k = c.chunks[0];
+        let b = build(&t, &mut cache, k, Detail::FULL.cap, &dug);
+        assert_eq!(b.mesh.map(|m| m.triangle_count()), dug.mesh(&k).map(|m| m.triangle_count()));
     }
 }

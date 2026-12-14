@@ -159,7 +159,7 @@ impl SaveData {
             y: number_field(s, "y").filter(|y| y.is_finite()).unwrap_or(0.0) * if v == 2 || v == 3 { scale } else { 1.0 },
             edits: if v < 4 { Vec::new() } else { number_array(s, "edits") }
                 .chunks_exact(8)
-                .filter(|e| e.iter().all(|v| v.is_finite()) && (0.0..=3.0).contains(&e[0]) && e[0].fract() == 0.0 && e[7] > 0.0 && e[7] < 10.0)
+                .filter(|e| e.iter().all(|v| v.is_finite()) && (0.0..=4.0).contains(&e[0]) && e[0].fract() == 0.0 && e[7] > 0.0 && e[7] < 10.0)
                 .take(MAX_EDITS)
                 .map(|e| Edit { kind: e[0] as u8, a: e[1] as i64, b: e[2] as i64, c: e[3] as i64, p: [e[4], e[5], e[6]], r: e[7] })
                 .collect(),

@@ -8,6 +8,10 @@
 //! under its grass, and you can walk down into the hole. (First pass: broken things mend once you leave the
 //! area, and nothing is gathered yet; gathering comes in its own phase.)
 //!
+//! (2026-12-13) Digging now takes 10 cm cubes out of the voxel ground (`worldshard::voxground::Dug`): the chunks a
+//! dig reaches are kept as cubes, drawn again by voxels.rs, and the soil flies as cubes. Digs are saved as edits
+//! of kind 4 (a ball in world metres); the 8 m patches' digs in older saves (kind 1) are dug the same way.
+//!
 //! Every blow is kept as an edit (to the millimetre) and saved; things and patches near the player are put
 //! back the same way from their edits when they come back into view, and after a reload.
 //!
@@ -21,18 +25,16 @@ use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
-use worldshard::breakage::{
-    broken_meshes, debris_mesh, ground_patch, march, patch_corner, patch_ground, patch_meshes, patch_of, prop_shell, ray_hit, HeightGrid,
-    PartMesh, TexSample, STRIDE,
-};
+use worldshard::breakage::{broken_meshes, debris_mesh, linear_to_srgb, march, patch_corner, prop_shell, ray_hit, HeightGrid, PartMesh, TexSample, PATCH_DEPTH, STRIDE};
 use worldshard::breakage::{blow_scale, piece_litres, Stuff, Tool};
 use worldshard::fluid;
 use worldshard::meshgen::{self, model, PropKind, Tint, MODELS, PROP_CELL};
 use worldshard::save::{Edit, MAX_EDITS};
-use worldshard::voxel::shell::{place, prepare, Breakable, Chunks, Cubes, Place, Shell};
+use worldshard::voxel::shell::{place, prepare, Breakable, Chunks, Cubes, Piece, Place, Shell};
+use worldshard::voxground::{self, Dug, VKey};
 use worldshard::world::Terrain;
 
-use crate::{now_ms, page_get, page_set_text, plant_material, to_mesh, Anchor, FlyButton, GameWorld, GroundMaterial, Mats, ModelAssets, Plants, Player, Quality};
+use crate::{now_ms, page_get, page_set_text, plant_material, to_mesh, Anchor, FlyButton, GameWorld, GroundMaterial, ModelAssets, Plants, Player, Quality};
 
 /// How far you can reach to break something (metres).
 const REACH: f64 = 9.0;
@@ -40,11 +42,8 @@ const REACH: f64 = 9.0;
 const BLOW_R: f64 = 0.35;
 /// The ball one dig takes out of the ground (radius, metres).
 const DIG_R: f64 = 0.45;
-/// Dug patches kept at most; the farthest are let go (their edits stay, to put them back).
-const MAX_PATCHES: usize = 256;
-/// Dug patches this near are put back from their edits; farther than `PATCH_KEEP` they are let go.
+/// Digs saved earlier are dug again when their ground comes this near.
 const PATCH_RESTORE: f64 = 48.0;
-const PATCH_KEEP: f64 = 160.0;
 /// The page key the smoke test sets to break the nearest tree.
 const TEST_KEY: &str = "worldshard-break-test";
 /// The page key the smoke test sets to dig a hole in front of the player.
@@ -70,11 +69,10 @@ pub struct PropPart {
 
 type Key = ((i64, i64), u32);
 
-/// What an edit changed: a thing in a cell, or a patch of ground.
+/// What an edit changed: a thing in a cell.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Thing {
     Prop(Key),
-    Ground((i64, i64)),
 }
 
 struct Broken {
@@ -86,15 +84,6 @@ struct Broken {
     dirty: bool,
 }
 
-/// A dug patch of ground.
-struct Patch {
-    b: Breakable,
-    at: Place,
-    /// how high its ground goes (the terrain leaves out its square up to here)
-    top: f64,
-    entity: Option<Entity>,
-    dirty: bool,
-}
 
 /// The pieces in flight, in a frame around `origin` (so they stay precise far from the island's centre).
 struct Flying {
@@ -108,8 +97,14 @@ struct Flying {
 pub struct Breakage {
     shells: HashMap<u16, Arc<Shell>>,
     broken: HashMap<Key, Broken>,
-    patches: HashMap<(i64, i64), Patch>,
-    patch_mat: Option<Handle<GroundMaterial>>,
+    /// the ground dug into cubes, and the terrain's points it was worked out from
+    pub ground: Dug,
+    cache: voxground::Cache,
+    /// digs saved earlier, by the finest chunks they reach, waiting to be dug again; and those done
+    pending: HashMap<VKey, Vec<usize>>,
+    applied: std::collections::HashSet<usize>,
+    /// digs saved as 8 m patches (kind 1), to be turned into digs of the cubes
+    old_digs: Vec<usize>,
     flying: Option<Flying>,
     /// screen points tapped while Break is on, waiting to be carried out
     taps: Vec<Vec2>,
@@ -128,12 +123,12 @@ pub struct Breakage {
     edits: Vec<Edit>,
     index: HashMap<Thing, Vec<usize>>,
     restore_wait: f32,
-    /// patches dug (or put back) since the water last looked: their ground changed
-    pub dug: Vec<(i64, i64)>,
+    /// squares of ground dug (or dug again from a save) since the water last looked (x0, z0, x1, z1)
+    pub dug: Vec<[f64; 4]>,
     /// spots (world x, z) to dig straight down at, a few a frame (the water test's trench)
     pub dig_queue: Vec<[f64; 2]>,
-    /// every patch dug, in order: the grass and small plants there go (each reader keeps its own place in it)
-    pub bare: Vec<(i64, i64)>,
+    /// every square dug, in order: the grass and small plants there go (each reader keeps its own place in it)
+    pub bare: Vec<[f64; 4]>,
     /// what has been gathered (litres of wood, stone, soil; saved), and the tool in hand
     pub inv: [u64; 3],
     pub tool: Tool,
@@ -148,10 +143,15 @@ impl Breakage {
     pub fn with_edits(edits: Vec<Edit>) -> Self {
         let mut b = Breakage::default();
         for e in edits {
-            // (kind 2, hardened lava, is the water's: see water.rs; kind 3 is a tree that toppled)
-            if e.kind != 2 {
-                let thing = if e.kind == 1 { Thing::Ground((e.a, e.b)) } else { Thing::Prop(((e.a, e.b), e.c as u32)) };
-                b.index.entry(thing).or_default().push(b.edits.len());
+            // (kind 2, hardened lava, is the water's: see water.rs; kind 3 is a tree that toppled; 1 and 4 dig)
+            match e.kind {
+                0 | 3 => b.index.entry(Thing::Prop(((e.a, e.b), e.c as u32))).or_default().push(b.edits.len()),
+                1 => b.old_digs.push(b.edits.len()),
+                4 => {
+                    let n = b.edits.len();
+                    b.wait_for(n, e.p, e.r);
+                }
+                _ => {}
             }
             b.edits.push(e);
         }
@@ -163,13 +163,48 @@ impl Breakage {
         &self.edits
     }
 
+    /// A dig saved earlier (edit `n`, a ball at `p` of radius `r`), to be dug again once its ground is near.
+    fn wait_for(&mut self, n: usize, p: [f64; 3], r: f64) {
+        let mut keys: Vec<VKey> = Vec::new();
+        for (dx, dz) in [(-r, -r), (r, -r), (-r, r), (r, r)] {
+            let k = VKey::of(0, p[0] + dx, p[2] + dz);
+            if !keys.contains(&k) {
+                keys.push(k);
+            }
+        }
+        for k in keys {
+            self.pending.entry(k).or_default().push(n);
+        }
+    }
+
+    /// A dig: a ball out of the ground (world metres; kind 4).
+    fn record_dig(&mut self, p: [f64; 3], r: f64) {
+        if self.edits.len() < MAX_EDITS {
+            let k = VKey::of(0, p[0], p[2]);
+            let n = self.edits.len();
+            self.applied.insert(n);
+            self.edits.push(Edit { kind: 4, a: k.ix, b: k.iz, c: 0, p, r });
+        }
+    }
+
+    /// Dig a ball out of the cubes; the squares it changed go to the water and the plants.
+    fn carve(&mut self, t: &Terrain, p: [f64; 3], r: f64) -> voxground::Carved {
+        let c = self.ground.carve(t, &mut self.cache, p, r);
+        for k in &c.chunks {
+            let (x0, z0) = k.corner();
+            let sq = [x0, z0, x0 + k.size(), z0 + k.size()];
+            self.dug.push(sq);
+            self.bare.push(sq);
+        }
+        c
+    }
+
     fn record(&mut self, thing: Thing, p: [f64; 3], r: f64) {
         if self.edits.len() >= MAX_EDITS {
             return;
         }
         let (kind, a, b, c) = match thing {
             Thing::Prop(((i, j), k)) => (0, i, j, k as i64),
-            Thing::Ground((i, j)) => (1, i, j, 0),
         };
         self.index.entry(thing).or_default().push(self.edits.len());
         self.edits.push(Edit { kind, a, b, c, p, r });
@@ -191,55 +226,33 @@ impl Breakage {
         }
     }
 
-    /// The dug patches' own ground material, once there is one.
+    /// (The dug patches had a material of their own; the voxel ground draws dug ground now.)
     pub fn patch_material(&self) -> Option<&Handle<GroundMaterial>> {
-        self.patch_mat.as_ref()
+        None
     }
 }
 
 /// Where to stand at (x, z): the ground, the bridge deck, or the bottom of a hole dug there.
 pub fn stand(bk: &Breakage, t: &Terrain, x: f64, z: f64, y: f64) -> f64 {
     let g = meshgen::stand_height(t, x, z, y);
-    let Some(pa) = bk.patches.get(&patch_of(x, z)) else { return g };
     let drawn = meshgen::drawn_height(t, x, z);
-    if pa.b.whole() || (g - drawn).abs() > 0.05 {
+    if (g - drawn).abs() > 0.05 {
         return g; // (on the bridge deck, not the ground)
     }
-    patch_ground(&pa.b, &pa.at, x, z, drawn).unwrap_or(pa.at.y)
+    bk.ground.ground(x, z, drawn + 0.2).unwrap_or(g)
 }
 
 /// The ground at (x, z) where it has been dug (the bottom of the hole), or None where it hasn't. `drawn` is the
 /// ground as the terrain draws it there.
 pub fn dug_ground(bk: &Breakage, x: f64, z: f64, drawn: f64) -> Option<f64> {
-    let pa = bk.patches.get(&patch_of(x, z))?;
-    if pa.b.whole() {
-        return None;
-    }
-    Some(patch_ground(&pa.b, &pa.at, x, z, drawn).unwrap_or(pa.at.y))
+    let _ = drawn;
+    bk.ground.dug_ground(x, z)
 }
 
-/// The squares the terrain leaves out round the player (the nearest 16 dug patches that are drawn), from the
-/// player's position, how high each goes, and how many.
-pub fn hole_rects(bk: &Breakage, px: f64, pz: f64) -> ([Vec4; 16], [Vec4; 4], usize) {
-    let mut near: Vec<(f64, (i64, i64), f64)> = bk
-        .patches
-        .iter()
-        .filter(|(_, pa)| pa.entity.is_some())
-        .map(|(&k, pa)| {
-            let (x0, z0, c) = patch_corner(k);
-            ((x0 + c / 2.0 - px).hypot(z0 + c / 2.0 - pz), k, pa.top)
-        })
-        .collect();
-    near.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut rects = [Vec4::ZERO; 16];
-    let mut tops = [Vec4::ZERO; 4];
-    let n = near.len().min(16);
-    for (i, &(_, k, top)) in near.iter().take(16).enumerate() {
-        let (x0, z0, c) = patch_corner(k);
-        rects[i] = Vec4::new((x0 - px) as f32, (z0 - pz) as f32, (x0 + c - px) as f32, (z0 + c - pz) as f32);
-        tops[i / 4][i % 4] = top as f32;
-    }
-    (rects, tops, n)
+/// The squares the terrain leaves out round the player, how high each goes, and how many: none now (dug ground is
+/// the voxel ground's).
+pub fn hole_rects(_bk: &Breakage, _px: f64, _pz: f64) -> ([Vec4; 16], [Vec4; 4], usize) {
+    ([Vec4::ZERO; 16], [Vec4::ZERO; 4], 0)
 }
 
 /// Break on and off, and taps (quick touches or clicks that don't drag) while it is on.
@@ -336,8 +349,8 @@ struct Strike {
     fell: usize,
     flew: usize,
     blows: u32,
-    /// the patches dug (digging)
-    dug: Vec<(i64, i64)>,
+    /// the squares dug (digging)
+    dug: Vec<[f64; 4]>,
 }
 
 /// What a model is made of, for gathering and for which tool cuts it best.
@@ -364,11 +377,11 @@ fn topple_over_holes(
     t: &Terrain,
     q: &Quality,
     pl: &Player,
-    dug: &[(i64, i64)],
+    dug: &[[f64; 4]],
 ) {
     let mut fall: Vec<(Key, meshgen::Placement, [f64; 3])> = Vec::new();
-    for &k in dug {
-        let (x0, z0, c) = patch_corner(k);
+    for &[x0, z0, x1, _] in dug {
+        let c = x1 - x0;
         for (&cell, list) in pt.placements.iter() {
             if !pt.near.contains_key(&cell) {
                 continue;
@@ -502,9 +515,9 @@ fn strike(
     dir: [f64; 3],
 ) -> Option<Strike> {
     let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    // the ground along the ray (dug patches as they are now)
-    let ground = march(from, dir, REACH, 0.05, |p| match bk.patches.get(&patch_of(p[0], p[2])) {
-        Some(pa) => pa.b.stuff_near(p[0] - pa.at.x, p[1] - pa.at.y, p[2] - pa.at.z, 0.04) == 1,
+    // the ground along the ray (dug cubes as they are now)
+    let ground = march(from, dir, REACH, 0.04, |p| match bk.ground.solid(p[0], p[1], p[2]) {
+        Some(s) => s,
         None => p[1] <= meshgen::drawn_height(t, p[0], p[2]),
     });
     let ground_t = ground.map_or(f64::INFINITY, |g| g.0);
@@ -587,17 +600,7 @@ fn strike(
     Some(Strike { model: p.model, fell, flew, blows, dug: Vec::new() })
 }
 
-/// A patch of ground made breakable (as the terrain has it).
-fn new_patch(t: &Terrain, k: (i64, i64)) -> Patch {
-    let start = now_ms();
-    let (shell, at) = ground_patch(t, k);
-    prepare(&shell);
-    let top = shell.hi[1] + at.y + 0.5;
-    info!("WorldShard ground patch {:?}: {} pieces, made in {:.0} ms", k, shell.pieces.len(), now_ms() - start);
-    Patch { b: Breakable::new(Arc::new(shell)), at, top, entity: None, dirty: false }
-}
-
-/// Put back things and patches near the player from their edits (a couple at a time), and let far patches go.
+/// Put back things near the player from their edits (a couple at a time), and dig again the digs saved there.
 #[allow(clippy::too_many_arguments)]
 fn restore(
     bk: &mut Breakage,
@@ -610,28 +613,42 @@ fn restore(
     t: &Terrain,
     pl: &Player,
 ) {
-    let far: Vec<(i64, i64)> = bk
-        .patches
-        .iter()
-        .filter(|(&k, _)| {
-            let (x0, z0, c) = patch_corner(k);
-            (x0 + c / 2.0 - pl.x).hypot(z0 + c / 2.0 - pl.z) > PATCH_KEEP
+    // digs saved as 8 m patches: each blow's middle was in its patch's own frame (from its corner, and from
+    // `PATCH_DEPTH` below its lowest corner)
+    for n in std::mem::take(&mut bk.old_digs) {
+        let e = bk.edits[n];
+        let (x0, z0, c) = patch_corner((e.a, e.b));
+        let low = [(0.0, 0.0), (c, 0.0), (0.0, c), (c, c)].iter().map(|&(dx, dz)| t.height(x0 + dx, z0 + dz)).fold(f64::INFINITY, f64::min);
+        let p = [x0 + e.p[0], low - PATCH_DEPTH + e.p[1], z0 + e.p[2]];
+        let p = p.map(Edit::snap);
+        let k = VKey::of(0, p[0], p[2]);
+        // (saved from now on as a dig of the cubes)
+        bk.edits[n] = Edit { kind: 4, a: k.ix, b: k.iz, c: 0, p, r: e.r };
+        bk.wait_for(n, p, e.r);
+    }
+    // digs saved earlier, dug again as their ground comes near (a few chunks at a time)
+    let near: Vec<VKey> = bk
+        .pending
+        .keys()
+        .filter(|k| {
+            let (cx, cz) = k.centre();
+            (cx - pl.x).hypot(cz - pl.z) < PATCH_RESTORE
         })
-        .map(|(&k, _)| k)
+        .take(4)
+        .copied()
         .collect();
-    for k in far {
-        if let Some(e) = bk.patches.remove(&k).and_then(|pa| pa.entity) {
-            commands.entity(e).despawn();
+    for k in near {
+        for n in bk.pending.remove(&k).unwrap_or_default() {
+            if bk.applied.insert(n) {
+                let e = bk.edits[n];
+                bk.carve(t, e.p, e.r);
+            }
         }
     }
     let mut todo: Vec<(Thing, Vec<usize>)> = Vec::new();
     for (thing, idx) in &bk.index {
         let want = match *thing {
             Thing::Prop(key) => pt.near.contains_key(&key.0) && !bk.broken.contains_key(&key),
-            Thing::Ground(k) => {
-                let (x0, z0, c) = patch_corner(k);
-                !bk.patches.contains_key(&k) && (x0 + c / 2.0 - pl.x).hypot(z0 + c / 2.0 - pl.z) < PATCH_RESTORE
-            }
         };
         if want {
             todo.push((*thing, idx.clone()));
@@ -663,25 +680,12 @@ fn restore(
                 bk.broken.insert(key, Broken { b, model: p.model, tint: p.tint, at, entity: None, dirty: true });
                 bk.hide = true;
             }
-            Thing::Ground(k) => {
-                let mut pa = new_patch(t, k);
-                for i in idx {
-                    let e = bk.edits[i];
-                    pa.b.blow(e.p[0], e.p[1], e.p[2], e.r);
-                    pa.b.collapse();
-                }
-                pa.b.fall_caps.clear();
-                pa.dirty = true;
-                bk.patches.insert(k, pa);
-                bk.dug.push(k);
-                bk.bare.push(k);
-            }
         }
     }
 }
 
-/// Dig a ball out of the ground at `point` (world): every patch it reaches is made breakable (the first time)
-/// and cut; the soil flies, and anything left hanging falls.
+/// Dig a ball out of the ground at `point` (world): the 10 cm cubes inside it go (the chunks it reaches are kept
+/// as cubes from the first dig on), and fly as soil.
 #[allow(clippy::too_many_arguments)]
 fn dig(
     bk: &mut Breakage,
@@ -694,49 +698,39 @@ fn dig(
     point: [f64; 3],
 ) -> Option<Strike> {
     let r = Edit::snap(DIG_R * blow_scale(bk.tool, Stuff::Soil));
-    let mut keys: Vec<(i64, i64)> = vec![];
-    for (dx, dz) in [(-r, -r), (r, -r), (-r, r), (r, r)] {
-        let k = patch_of(point[0] + dx, point[2] + dz);
-        if !keys.contains(&k) {
-            keys.push(k);
-        }
+    let p = point.map(Edit::snap);
+    let carved = bk.carve(t, p, r);
+    bk.record_dig(p, r);
+    let dug: Vec<[f64; 4]> = carved
+        .chunks
+        .iter()
+        .map(|k| {
+            let (x0, z0) = k.corner();
+            [x0, z0, x0 + k.size(), z0 + k.size()]
+        })
+        .collect();
+    let flew = carved.cubes.len();
+    if flew > 0 {
+        // each cube as a piece: a tiny triangle of its colour (sRGB) is all a plain cube needs
+        let f = flying_frame(bk, commands, meshes, materials, t, q, pl, p);
+        f.chunks.tag = Stuff::Soil.tag();
+        let pieces: Vec<Arc<Piece>> = carved
+            .cubes
+            .iter()
+            .map(|&(c, col)| {
+                let (x, y, z) = (c[0] - 0.05, c[1] - 0.05, c[2] - 0.05);
+                let srgb = col.map(|v| linear_to_srgb(v) as f64);
+                let mut tri = Vec::with_capacity(3 * STRIDE);
+                for (dx, dz) in [(0.0, 0.0), (0.0, 0.1), (0.1, 0.1)] {
+                    tri.extend_from_slice(&[x + dx, y + 0.1, z + dz, srgb[0], srgb[1], srgb[2], 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+                }
+                Arc::new(Piece::new(x, y, z, 0.1, tri))
+            })
+            .collect();
+        let rel = Place { x: -f.origin[0], y: -f.origin[1], z: -f.origin[2], yaw: 0.0, scale: 1.0 };
+        f.chunks.throw_pieces(&pieces, STRIDE, &rel, 24.0, 1.0, Some(PIECE_LIFE), Cubes::Plain);
     }
-    let mut thrown = Vec::new();
-    let (mut flew, mut fell) = (0, 0);
-    for &k in &keys {
-        bk.dug.push(k);
-        bk.bare.push(k);
-        let pa = bk.patches.entry(k).or_insert_with(|| new_patch(t, k));
-        let local = [point[0] - pa.at.x, point[1] - pa.at.y, point[2] - pa.at.z].map(Edit::snap);
-        let gone = pa.b.blow(local[0], local[1], local[2], r);
-        let falling = pa.b.collapse();
-        let caps = std::mem::take(&mut pa.b.fall_caps);
-        pa.dirty = true;
-        flew += gone.len();
-        fell += falling.len();
-        thrown.push((pa.b.shell.clone(), pa.at, gone, falling, caps));
-        bk.record(Thing::Ground(k), local, r);
-    }
-    // keep the nearest patches; the farthest mend
-    if bk.patches.len() > MAX_PATCHES {
-        let mut far: Vec<((i64, i64), f64)> = bk.patches.iter().map(|(&k, pa)| (k, (pa.at.x - pl.x).hypot(pa.at.z - pl.z))).collect();
-        far.sort_by(|a, b| b.1.total_cmp(&a.1));
-        for (k, _) in far.into_iter().take(bk.patches.len() - MAX_PATCHES) {
-            if let Some(e) = bk.patches.remove(&k).and_then(|pa| pa.entity) {
-                commands.entity(e).despawn();
-            }
-        }
-    }
-    let f = flying_frame(bk, commands, meshes, materials, t, q, pl, point);
-    f.chunks.tag = Stuff::Soil.tag();
-    for (shell, at, gone, falling, caps) in thrown {
-        let rel = Place { x: at.x - f.origin[0], y: at.y - f.origin[1], z: at.z - f.origin[2], yaw: 0.0, scale: 1.0 };
-        f.chunks.throw_pieces(&gone, STRIDE, &rel, 14.0, 1.0, Some(PIECE_LIFE), Cubes::Shell(&*shell));
-        if !falling.is_empty() {
-            f.chunks.drop(&falling, STRIDE, &rel, 0.6, 0.6, &caps, Some(&*shell), Some(PIECE_LIFE));
-        }
-    }
-    Some(Strike { model: u16::MAX, fell, flew, blows: 1, dug: keys })
+    Some(Strike { model: u16::MAX, fell: 0, flew, blows: 1, dug })
 }
 
 /// The gathering test: with the shovel, dig out the foot of the nearest standing tree so it topples.
@@ -978,43 +972,12 @@ pub fn update_broken(
     mut pt: ResMut<Plants>,
     pl: Res<Player>,
     ma: Res<ModelAssets>,
-    mats: Res<Mats>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut ground_mats: ResMut<Assets<GroundMaterial>>,
     mut parts: Query<(&PropPart, &mut Visibility)>,
 ) {
     let bk = &mut *bk;
     let pt = &mut *pt;
-    // dug ground: each changed patch drawn again (its ground with the terrain's look, its cuts flat)
-    if bk.patches.values().any(|pa| pa.dirty) {
-        if bk.patch_mat.is_none() {
-            if let Some(g) = ground_mats.get(&mats.ground).cloned() {
-                bk.patch_mat = Some(ground_mats.add(g));
-            }
-        }
-        let caps_mat = caps_material(bk, &mut materials);
-        let Some(ground_mat) = bk.patch_mat.clone() else { return };
-        for pa in bk.patches.values_mut().filter(|pa| pa.dirty) {
-            pa.dirty = false;
-            if let Some(e) = pa.entity.take() {
-                commands.entity(e).despawn();
-            }
-            let (pieces, caps) = pa.b.surface_parts();
-            let (top, flat) = patch_meshes(&pieces, &caps);
-            let tf = Transform::from_xyz((pa.at.x - pl.x) as f32, pa.at.y as f32, (pa.at.z - pl.z) as f32);
-            let parent = commands.spawn((Anchor { x: pa.at.x, y: pa.at.y, z: pa.at.z }, tf, Visibility::default())).id();
-            if !top.positions.is_empty() {
-                let (mesh, aabb) = to_mesh(top);
-                commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(ground_mat.clone()), aabb, ChildOf(parent)));
-            }
-            if !flat.positions.is_empty() {
-                let (mesh, aabb) = to_mesh(flat);
-                commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(caps_mat.clone()), aabb, ChildOf(parent)));
-            }
-            pa.entity = Some(parent);
-        }
-    }
     let mended: Vec<Key> = bk.broken.keys().filter(|k| !pt.near.contains_key(&k.0)).copied().collect();
     for k in mended {
         if let Some(e) = bk.broken.remove(&k).and_then(|br| br.entity) {

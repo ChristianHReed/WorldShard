@@ -101,7 +101,7 @@ impl Quality {
                 .map_or(false, |v| v == "lite");
             let phone = iw.min(ih) < 700.0;
             if lite {
-                return Quality { scale: Some(dpr.min(0.75)), split_k: 0.6, prop_radius: 200.0, near_radius: 50.0, detail_radius: 0.0, grass_radius: 0.0, msaa: false, shadow_distance: 0.0, cascades: 1, shadow_map: 512, view: 2_600_000.0 * worldshard::world::S, fine: false, vox: None, name: "lite" };
+                return Quality { scale: Some(dpr.min(0.75)), split_k: 0.6, prop_radius: 200.0, near_radius: 50.0, detail_radius: 0.0, grass_radius: 0.0, msaa: false, shadow_distance: 0.0, cascades: 1, shadow_map: 512, view: 2_600_000.0 * worldshard::world::S, fine: false, vox: Some(Detail::LITE), name: "lite" };
             }
             if phone {
                 return Quality { scale: Some(dpr.min(1.0)), split_k: 0.8, prop_radius: 320.0, near_radius: 70.0, detail_radius: 30.0, grass_radius: 40.0, msaa: true, shadow_distance: 160.0, cascades: 1, shadow_map: 1024, view: lod::DEFAULT_VIEW, fine: false, vox: Some(Detail::PHONE), name: "phone" };
@@ -334,12 +334,12 @@ struct Streamer {
     bare_seen: usize,
 }
 
-/// The grass and small-plant cells (side `cell`) over a dug patch.
-fn cells_over_patch(k: (i64, i64), cell: f64) -> Vec<(i64, i64)> {
-    let (x0, z0, c) = worldshard::breakage::patch_corner(k);
+/// The grass and small-plant cells (side `cell`) over a dug square (x0, z0, x1, z1).
+fn cells_over_patch(k: [f64; 4], cell: f64) -> Vec<(i64, i64)> {
+    let [x0, z0, x1, z1] = k;
     let mut v = Vec::new();
-    for j in (z0 / cell).floor() as i64..=((z0 + c) / cell).floor() as i64 {
-        for i in (x0 / cell).floor() as i64..=((x0 + c) / cell).floor() as i64 {
+    for j in (z0 / cell).floor() as i64..=(z1 / cell).floor() as i64 {
+        for i in (x0 / cell).floor() as i64..=(x1 / cell).floor() as i64 {
             v.push((i, j));
         }
     }
