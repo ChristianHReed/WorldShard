@@ -366,11 +366,14 @@ impl Mesher {
     }
 }
 
-/// One column's side facing a neighbour: from `lo` to `hi` (metres), its top cube's colour and the soil's.
+/// One column's side facing a neighbour: where it stands above the neighbour (`lo` to `hi`, metres; empty when
+/// it doesn't), its skirt at the chunk's edge (`skirt` metres below the lower of the two tops; 0 inside the
+/// chunk), its top cube's colour and the soil's.
 #[derive(Clone, Copy, PartialEq)]
 struct Side {
     lo: f64,
     hi: f64,
+    skirt: f64,
     top: u32,
     soil: u32,
 }
@@ -472,8 +475,8 @@ pub fn build(t: &Terrain, cache: &mut Cache, key: VKey, cap: f64, dug: &Dug) -> 
         if hn >= h && !edge {
             return None;
         }
-        let lo = if edge { hn.min(h) as f64 * c - skirt } else { hn as f64 * c };
-        Some(Side { lo, hi: h as f64 * c, top: top_key[j * n + i], soil: soil_key[j * n + i] })
+        let lo = hn.min(h) as f64 * c;
+        Some(Side { lo, hi: h as f64 * c, skirt: if edge { skirt } else { 0.0 }, top: top_key[j * n + i], soil: soil_key[j * n + i] })
     };
     // (direction, its normal; along which axis the faces of a row run)
     for (di, dj) in [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)] {
@@ -507,10 +510,22 @@ pub fn build(t: &Terrain, cache: &mut Cache, key: VKey, cap: f64, dug: &Dug) -> 
                 } else {
                     z0 + a as f64 * c
                 };
-                // the top cube in the ground's colour, soil or rock below it
+                // the top cube in the ground's colour, soil or rock below it; lit half as the ground's slope, so a
+                // hillside of steps reads as a hillside. The skirt is lit as the ground (it only shows through the
+                // hairline cracks between chunks, which then don't show).
+                let lk = look_at(if di != 0 { plane } else { (b0m + b1m) / 2.0 }, if di != 0 { (b0m + b1m) / 2.0 } else { plane });
+                let side_n = {
+                    let v = [nrm[0] * 0.6, lk.n[1], nrm[2] * 0.6];
+                    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-6);
+                    [v[0] / l, v[1] / l, v[2] / l]
+                };
                 let split = (sd.hi - c).max(sd.lo);
-                let bands = [(split, sd.hi, sd.top, 0.0f32), (sd.lo, split, sd.soil, 0.6)];
-                for (lo, hi, colour, rock) in bands {
+                let bands = [
+                    (split, sd.hi, sd.top, side_n, lk.uv),
+                    (sd.lo, split, sd.soil, side_n, [0.0f32, 0.6]),
+                    (sd.lo - sd.skirt, sd.lo, sd.top, lk.n, lk.uv),
+                ];
+                for (lo, hi, colour, face_n, uv) in bands {
                     if hi - lo < 1e-6 {
                         continue;
                     }
@@ -520,8 +535,7 @@ pub fn build(t: &Terrain, cache: &mut Cache, key: VKey, cap: f64, dug: &Dug) -> 
                         (_, 1) => [[b0m, lo, plane], [b1m, lo, plane], [b1m, hi, plane], [b0m, hi, plane]],
                         _ => [[b0m, lo, plane], [b0m, hi, plane], [b1m, hi, plane], [b1m, lo, plane]],
                     };
-                    let uv = if rock > 0.0 { [0.0, rock] } else { look_at(ps[0][0], ps[0][2]).uv };
-                    out.quad(ps, [nrm; 4], colour_of(colour), [uv; 4]);
+                    out.quad(ps, [face_n; 4], colour_of(colour), [uv; 4]);
                 }
                 b = b1;
             }
@@ -970,6 +984,11 @@ mod tests {
                 let (u, v) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [cc[0] - a[0], cc[1] - a[1], cc[2] - a[2]]);
                 let cr = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
                 let nn = m.normals[q[0] as usize];
+                // (skirts are upright but carry the ground's normal: lit as the ground)
+                let upright = cr[1].abs() < 1e-6 * (cr[0].abs() + cr[2].abs()).max(1e-12);
+                if upright && nn[1] > 0.9 {
+                    continue;
+                }
                 assert!(cr[0] * nn[0] + cr[1] * nn[1] + cr[2] * nn[2] > 0.0, "level {level}: a face wound the wrong way");
             }
         }
