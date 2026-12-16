@@ -1,0 +1,42 @@
+[8.1s] 1-webgpu-phone console.info: start-up: page open, quality auto, graphics WebGPU (asked in the address) (0.0 s)
+[8.1s] 1-webgpu-phone console.info: start-up: downloading the game (0.0 s)
+[8.3s] 1-webgpu-phone console.info: start-up: compiling and starting the game (the download finishes as it compiles) (0.2 s)
+[8.7s] 1-webgpu-phone console.log: %cINFO%c /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy_winit-0.20.1/src/system.rs:67%c Creating new window WorldShard (79v0) color: whitesmoke; background: #444 color: gray; font-style: italic color: inherit
+[8.9s] 1-webgpu-phone console.info: start-up: game compiled, memory 18 MB (0.9 s)
+[8.9s] WebGPU in this Chrome: adapter: google swiftshader
+[8.9s] 1-webgpu-phone console.log: %cWARN%c /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy_render-0.20.1/src/renderer/mod.rs:313%c The selected adapter is using a driver that only supports software rendering. This is likely to be very slow. See https://bevy.org/learn/errors/b0006/ color: orange; background: #444 color: gray; font-style: italic color: inherit
+[9.0s] 1-webgpu-phone console.log: %cWARN%c /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy_pbr-0.20.1/src/ssao/mod.rs:68%c ScreenSpaceAmbientOcclusionPlugin not loaded. GPU lacks support: Limits::max_storage_textures_per_shader_stage is less than 5. color: orange; background: #444 color: gray; font-style: italic color: inherit
+[9.0s] 1-webgpu-phone console.log: %cINFO%c src/main.rs:666%c WorldShard quality: Quality { scale: Some(1.0), split_k: 0.8, prop_radius: 320.0, near_radius: 70.0, detail_radius: 30.0, grass_radius: 40.0, msaa: true, shadow_distance: 160.0, cascades: 1, shadow_map: 1024, view: 900000.0, fine: false, vox: Some(Detail { near: [14.0, 36.0, 120.0], tiles: 1, cap: 400.0 }), name: "phone" } color: whitesmoke; background: #444 color: gray;
+[10.5s] 1-webgpu-phone console.log: %cINFO%c src/main.rs:2297%c WorldShard memory: 51 MB color: whitesmoke; background: #444 color: gray; font-style: italic color: inherit
+[10.5s] 1-webgpu-phone console.log: %cINFO%c src/main.rs:1573%c WorldShard models for: Southwest color: whitesmoke; background: #444 color: gray; font-style: italic color: inherit
+[10.6s] 1-webgpu-phone console.log: %cINFO%c src/water.rs:232%c WorldShard water zone at (-226632, 130904): 4096 columns, 0 water cells, 0 lava, waves false, made in 12 ms color: whitesmoke; background: #444 color: gray; font-style: italic color: inherit
+[11.1s] 1-webgpu-phone console.error: Failed to load resource: the server responded with a status of 404 ()
+[11.1s] 1-webgpu-phone console.error: Failed to load resource: the server responded with a status of 404 ()
+[26.0s] 1-webgpu-phone console.log: %cINFO%c src/main.rs:1422%c WorldShard first view: 119 chunks in view built of 260 wanted, 16.6 s after the game started color: whitesmoke; background: #444 color: gray; font-style: italic color: inherit
+[48.8s] 1-webgpu-phone console.info: start-up: world drawn, memory 106 MB (40.8 s)
+[49.0s] 1-webgpu-phone: world drawing (game using WebGPU)
+[82.1s] 1-webgpu-phone console.log: %cINFO%c src/main.rs:2297%c WorldShard memory: 106 MB color: whitesmoke; background: #444 color: gray; font-style: italic color: inherit
+[114.9s] screenshot 1-webgpu-phone.png
+[114.9s] 1-webgpu-phone problem log: 0.2s info start-up: page open, quality auto, graphics WebGPU (asked in the address) (0.0 s)
+[114.9s] 1-webgpu-phone problem log: 46.1s log WebGPU check: 27 shaders and 25 pipelines made
+[126.0s] 2-webgpu-safari-let-fix console.info: start-up: page open, quality auto, graphics WebGPU (asked in the address) (0.0 s)
+[126.0s] 2-webgpu-safari-let-fix console.info: start-up: downloading the game (0.0 s)
+[126.0s] 2-webgpu-safari-let-fix console.info: start-up: compiling and starting the game (the download finishes as it compiles) (0.0 s)
+[126.3s] 2-webgpu-safari-let-fix console.log: %cINFO%c /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy_winit-0.20.1/src/system.rs:67%c Creating new window WorldShard (79v0) color: whitesmoke; background: #444 color: gray; font-style: italic color: inherit
+[126.4s] 2-webgpu-safari-let-fix console.info: start-up: game compiled, memory 18 MB (0.5 s)
+[126.4s] 2-webgpu-safari-let-fix console.log: %cWARN%c /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy_render-0.20.1/src/renderer/mod.rs:313%c The selected adapter is using a driver that only supports software rendering. This is likely to be very slow. See https://bevy.org/learn/errors/b0006/ color: orange; background: #444 color: gray; font-style: italic color: inherit
+[126.5s] 2-webgpu-safari-let-fix console.log: %cWARN%c /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy_pbr-0.20.1/src/ssao/mod.rs:68%c ScreenSpaceAmbientOcclusionPlugin not loaded. GPU lacks support: Limits::max_storage_textures_per_shader_stage is less than 5. color: orange; background: #444 color: gray; font-style: italic color: inherit
+[126.5s] 2-webgpu-safari-let-fix console.log: %cINFO%c src/main.rs:666%c WorldShard quality: Quality { scale: Some(1.0), split_k: 0.8, prop_radius: 320.0, near_radius: 70.0, detail_radius: 30.0, grass_radius: 40.0, msaa: true, shadow_distance: 160.0, cascades: 1, shadow_map: 1024, view: 900000.0, fine: false, vox: Some(Detail { near: [14.0, 36.0, 120.0], tiles: 1, cap: 400.0 }), name: "phone" } color: whitesmoke; background: #444 color: gray;
+[127.9s] 2-webgpu-safari-let-fix console.log: %cINFO%c src/main.rs:2297%c WorldShard memory: 51 MB color: whitesmoke; background: #444 color: gray; font-style: italic color: inherit
+[127.9s] 2-webgpu-safari-let-fix console.log: %cINFO%c src/main.rs:1573%c WorldShard models for: Southwest color: whitesmoke; background: #444 color: gray; font-style: italic color: inherit
+[128.0s] 2-webgpu-safari-let-fix console.log: %cINFO%c src/water.rs:232%c WorldShard water zone at (-226632, 130904): 4096 columns, 0 water cells, 0 lava, waves false, made in 12 ms color: whitesmoke; background: #444 color: gray; font-style: italic color: inherit
+[128.5s] 2-webgpu-safari-let-fix console.error: Failed to load resource: the server responded with a status of 404 ()
+[128.5s] 2-webgpu-safari-let-fix console.error: Failed to load resource: the server responded with a status of 404 ()
+[141.7s] 2-webgpu-safari-let-fix console.log: %cINFO%c src/main.rs:1422%c WorldShard first view: 119 chunks in view built of 260 wanted, 14.9 s after the game started color: whitesmoke; background: #444 color: gray; font-style: italic color: inherit
+[164.0s] 2-webgpu-safari-let-fix console.info: start-up: world drawn, memory 106 MB (38.0 s)
+[164.0s] 2-webgpu-safari-let-fix: world drawing (game using WebGPU)
+[186.3s] 2-webgpu-safari-let-fix console.log: %cINFO%c src/main.rs:2297%c WorldShard memory: 106 MB color: whitesmoke; background: #444 color: gray; font-style: italic color: inherit
+[230.5s] screenshot 2-webgpu-safari-let-fix.png
+[230.5s] 2-webgpu-safari-let-fix problem log: 0s info start-up: page open, quality auto, graphics WebGPU (asked in the address) (0.0 s)
+[230.5s] 2-webgpu-safari-let-fix problem log: 45.5s log WebGPU check: 27 shaders and 25 pipelines made; Safari let fix: 8 in 1 shaders
+result: ok

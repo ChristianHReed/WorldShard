@@ -1,0 +1,564 @@
+[1m[92m    Updating[0m crates.io index
+[1m[92m     Locking[0m 534 packages to highest compatible versions
+[1m[92m      Adding[0m getrandom v0.2.17 [1m[33m(available: v0.4.4)[0m
+[1m[92m      Adding[0m getrandom v0.3.4 [1m[33m(available: v0.4.4)[0m
+[1m[92m Downloading[0m crates ...
+[1m[92m  Downloaded[0m autocfg v1.5.2
+[1m[92m  Downloaded[0m cc v1.14.0
+[1m[92m  Downloaded[0m cpufeatures v0.3.2
+[1m[92m  Downloaded[0m find-msvc-tools v0.1.18
+[1m[92m  Downloaded[0m erased-serde v0.4.12
+[1m[92m  Downloaded[0m indexmap v2.15.0
+[1m[92m  Downloaded[0m inventory v0.3.26
+[1m[92m  Downloaded[0m jobserver v0.1.36
+[1m[92m  Downloaded[0m moxcms v0.8.2
+[1m[92m  Downloaded[0m rand v0.10.5
+[1m[92m  Downloaded[0m pxfm v0.2.2
+[1m[92m  Downloaded[0m read-fonts v0.47.0
+[1m[92m  Downloaded[0m rustc-hash v2.1.5
+[1m[92m  Downloaded[0m serde_derive v1.0.230
+[1m[92m  Downloaded[0m serde_core v1.0.230
+[1m[92m  Downloaded[0m serde v1.0.230
+[1m[92m  Downloaded[0m skrifa v0.50.0
+[1m[92m  Downloaded[0m swash v0.2.11
+[1m[92m  Downloaded[0m tracing-subscriber v0.3.24
+[1m[92m  Downloaded[0m tracing-attributes v0.1.32
+[1m[92m  Downloaded[0m tracing-core v0.1.37
+[1m[92m  Downloaded[0m tracing v0.1.45
+[1m[92m  Downloaded[0m unicode-segmentation v1.14.0
+[1m[92m  Downloaded[0m zlib-rs v0.6.10
+[1m[92m   Compiling[0m serde_core v1.0.230
+[1m[92m   Compiling[0m serde v1.0.230
+[1m[92m   Compiling[0m serde_derive v1.0.230
+[1m[92m   Compiling[0m autocfg v1.5.2
+[1m[92m   Compiling[0m indexmap v2.15.0
+[1m[92m   Compiling[0m num-traits v0.2.19
+[1m[92m   Compiling[0m toml_edit v0.25.21+spec-1.1.0
+[1m[92m   Compiling[0m unicode-segmentation v1.14.0
+[1m[92m   Compiling[0m bevy_macro_utils v0.20.1
+[1m[92m   Compiling[0m convert_case v0.10.0
+[1m[92m   Compiling[0m derive_more-impl v2.1.1
+[1m[92m   Compiling[0m rand v0.10.5
+[1m[92m   Compiling[0m bitflags v2.13.2
+[1m[92m   Compiling[0m hashbrown v0.16.1
+[1m[92m   Compiling[0m uuid v1.29.3
+[1m[92m   Compiling[0m approx v0.5.1
+[1m[92m   Compiling[0m erased-serde v0.4.12
+[1m[92m   Compiling[0m naga-types v30.0.2
+[1m[92m   Compiling[0m smol_str v0.2.2
+[1m[92m   Compiling[0m bevy_platform v0.20.1
+[1m[92m   Compiling[0m rustc-hash v2.1.5
+[1m[92m   Compiling[0m wgpu-types v30.0.2
+[1m[92m   Compiling[0m unsynn v0.3.0
+[1m[92m   Compiling[0m glam v0.33.12
+[1m[92m   Compiling[0m bevy_utils v0.20.1
+[1m[92m   Compiling[0m variadics_please v2.0.0
+[1m[92m   Compiling[0m derive_more v2.1.1
+[1m[92m   Compiling[0m bevy_reflect_derive v0.20.1
+[1m[92m   Compiling[0m inventory v0.3.26
+[1m[92m   Compiling[0m bevy_ecs_macro_logic v0.20.1
+[1m[92m   Compiling[0m bevy_tasks v0.20.1
+[1m[92m   Compiling[0m bevy_ecs_macros v0.20.1
+[1m[92m   Compiling[0m bevy_derive v0.20.1
+[1m[92m   Compiling[0m half v2.7.1
+[1m[92m   Compiling[0m tracing-core v0.1.37
+[1m[92m   Compiling[0m tracing-attributes v0.1.32
+[1m[92m   Compiling[0m find-msvc-tools v0.1.18
+[1m[92m   Compiling[0m yoke v0.8.4
+[1m[92m   Compiling[0m cc v1.14.0
+[1m[92m   Compiling[0m ron v0.12.3
+[1m[92m   Compiling[0m tracing v0.1.45
+[1m[92m   Compiling[0m bevy_asset_macros v0.20.1
+[1m[92m   Compiling[0m pxfm v0.2.2
+[1m[92m   Compiling[0m blake3 v1.8.9
+[1m[92m   Compiling[0m bevy_reflect v0.20.1
+[1m[92m   Compiling[0m moxcms v0.8.2
+[1m[92m   Compiling[0m png v0.18.1
+[1m[92m   Compiling[0m rand_distr v0.6.0
+[1m[92m   Compiling[0m euclid v0.22.14
+[1m[92m   Compiling[0m zerovec v0.11.9
+[1m[92m   Compiling[0m guillotiere v0.7.0
+[1m[92m   Compiling[0m hexasphere v19.0.0
+[1m[92m   Compiling[0m tracing-log v0.2.0
+[1m[92m   Compiling[0m ktx2 v0.5.0
+[1m[92m   Compiling[0m image v0.25.10
+[1m[92m   Compiling[0m bevy_encase_derive v0.20.1
+[1m[92m   Compiling[0m tracing-subscriber v0.3.24
+[1m[92m   Compiling[0m bevy_ecs v0.20.1
+[1m[92m   Compiling[0m bevy_math v0.20.1
+[1m[92m   Compiling[0m bevy_curve v0.20.1
+[1m[92m   Compiling[0m bevy_shape v0.20.1
+[1m[92m   Compiling[0m bevy_color v0.20.1
+[1m[92m   Compiling[0m tracing-wasm v0.2.1
+[1m[92m   Compiling[0m tinystr v0.8.5
+[1m[92m   Compiling[0m potential_utf v0.1.6
+[1m[92m   Compiling[0m icu_locale_core v2.4.0
+[1m[92m   Compiling[0m zerotrie v0.2.5
+[1m[92m   Compiling[0m wgsl-types v0.6.0
+[1m[92m   Compiling[0m icu_provider v2.4.0
+[1m[92m   Compiling[0m naga v30.0.2
+[1m[92m   Compiling[0m icu_collections v2.4.0
+[1m[92m   Compiling[0m bevy_app v0.20.1
+[1m[92m   Compiling[0m bevy_time v0.20.1
+[1m[92m   Compiling[0m bevy_transform v0.20.1
+[1m[92m   Compiling[0m bevy_diagnostic v0.20.1
+[1m[92m   Compiling[0m bevy_asset v0.20.1
+[1m[92m   Compiling[0m bevy_input v0.20.1
+[1m[92m   Compiling[0m bevy_window v0.20.1
+[1m[92m   Compiling[0m bevy_image v0.20.1
+[1m[92m   Compiling[0m bevy_mesh v0.20.1
+[1m[92m   Compiling[0m bevy_log v0.20.1
+[1m[92m   Compiling[0m serde_spanned v1.1.3
+[1m[92m   Compiling[0m toml_datetime v1.1.3+spec-1.1.0
+[1m[92m   Compiling[0m toml v1.2.3+spec-1.1.0
+[1m[92m   Compiling[0m wgsl-parse v0.6.0
+[1m[92m   Compiling[0m wgpu-naga-bridge v30.0.2
+[1m[92m   Compiling[0m wgpu-hal v30.0.2
+[1m[92m   Compiling[0m icu_properties v2.4.0
+[1m[92m   Compiling[0m bevy_camera v0.20.1
+[1m[92m   Compiling[0m wgpu-core-deps-wasm v30.0.2
+[1m[92m   Compiling[0m icu_locale_fallback v2.4.0
+[1m[92m   Compiling[0m read-fonts v0.47.0
+[1m[92m   Compiling[0m wesl v0.6.0
+[1m[92m   Compiling[0m bevy_extract_macros v0.20.1
+[1m[92m   Compiling[0m bevy_material_macros v0.20.1
+[1m[92m   Compiling[0m skrifa v0.50.0
+[1m[92m   Compiling[0m bevy_shader v0.20.1
+[1m[92m   Compiling[0m bevy_material v0.20.1
+[1m[92m   Compiling[0m icu_segmenter v2.4.0
+[1m[92m   Compiling[0m icu_normalizer v2.4.0
+[1m[92m   Compiling[0m wgpu-core v30.0.2
+[1m[92m   Compiling[0m parley_data v0.11.1
+[1m[92m   Compiling[0m harfrust v0.12.0
+[1m[92m   Compiling[0m swash v0.2.11
+[1m[92m   Compiling[0m wgpu v30.0.2
+[1m[92m   Compiling[0m parley v0.11.1
+[1m[92m   Compiling[0m bevy_render_macros v0.20.1
+[1m[92m   Compiling[0m bevy_extract v0.20.1
+[1m[92m   Compiling[0m bevy_light v0.20.1
+[1m[92m   Compiling[0m bevy_clipboard v0.20.1
+[1m[92m   Compiling[0m accesskit v0.24.1
+[1m[92m   Compiling[0m weak-table v0.4.0
+[1m[92m   Compiling[0m bevy_text v0.20.1
+[1m[92m   Compiling[0m serde_json v1.0.157
+[1m[92m   Compiling[0m bevy_render v0.20.1
+[1m[92m   Compiling[0m bevy_sprite v0.20.1
+[1m[92m   Compiling[0m gltf-json v1.4.1
+[1m[92m   Compiling[0m bevy_a11y v0.20.1
+[1m[92m   Compiling[0m bevy_input_focus v0.20.1
+[1m[92m   Compiling[0m winit v0.30.13
+[1m[92m   Compiling[0m bevy_core_pipeline v0.20.1
+[1m[92m   Compiling[0m gltf v1.4.1
+[1m[92m   Compiling[0m bevy_world_serialization v0.20.1
+[1m[92m   Compiling[0m bevy_ui v0.20.1
+[1m[92m   Compiling[0m bevy_sprite_render v0.20.1
+[1m[92m   Compiling[0m bevy_gltf v0.20.1
+[1m[92m   Compiling[0m accesskit_winit v0.33.2
+[1m[92m   Compiling[0m bevy_winit v0.20.1
+[1m[92m   Compiling[0m bevy_pbr v0.20.1
+[1m[92m   Compiling[0m bevy_ui_render v0.20.1
+[1m[92m   Compiling[0m worldshard v0.1.0 (/home/runner/work/WorldShard/WorldShard)
+[1m[92m   Compiling[0m bevy_internal v0.20.1
+[1m[92m   Compiling[0m bevy v0.20.1
+[1m[92m   Compiling[0m worldshard-game v0.1.0 (/home/runner/work/WorldShard/WorldShard/game)
+[1m[33mwarning[0m[1m: unused import: `bevy::render::render_resource::TextureFormat`[0m
+  [1m[94m--> [0msrc/main.rs:25:5
+   [1m[94m|[0m
+[1m[94m25[0m [1m[94m|[0m use bevy::render::render_resource::TextureFormat;
+   [1m[94m|[0m     [1m[33m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+   [1m[94m|[0m
+   [1m[94m= [0m[1mnote[0m: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+[1m[33mwarning[0m[1m: unused import: `bevy::camera::primitives::Aabb`[0m
+  [1m[94m--> [0msrc/water.rs:13:5
+   [1m[94m|[0m
+[1m[94m13[0m [1m[94m|[0m use bevy::camera::primitives::Aabb;
+   [1m[94m|[0m     [1m[33m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/main.rs:969:17
+    [1m[94m|[0m
+[1m[94m969[0m [1m[94m|[0m                 Interaction::None,
+    [1m[94m|[0m                 [1m[33m^^^^^^^^^^^[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mnote[0m: `#[warn(deprecated)]` on by default
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+    [1m[94m--> [0msrc/main.rs:1035:22
+     [1m[94m|[0m
+[1m[94m1035[0m [1m[94m|[0m     buttons: Query<(&Interaction, &FlyButton)>,
+     [1m[94m|[0m                      [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+    [1m[94m--> [0msrc/main.rs:1036:26
+     [1m[94m|[0m
+[1m[94m1036[0m [1m[94m|[0m     pressed_now: Query<(&Interaction, &FlyButton), Changed<Interaction>>,
+     [1m[94m|[0m                          [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+    [1m[94m--> [0msrc/main.rs:1036:60
+     [1m[94m|[0m
+[1m[94m1036[0m [1m[94m|[0m     pressed_now: Query<(&Interaction, &FlyButton), Changed<Interaction>>,
+     [1m[94m|[0m                                                            [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+    [1m[94m--> [0msrc/main.rs:1052:18
+     [1m[94m|[0m
+[1m[94m1052[0m [1m[94m|[0m         if *i == Interaction::Pressed {
+     [1m[94m|[0m                  [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+    [1m[94m--> [0msrc/main.rs:1061:18
+     [1m[94m|[0m
+[1m[94m1061[0m [1m[94m|[0m         if *i == Interaction::Pressed {
+     [1m[94m|[0m                  [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+    [1m[94m--> [0msrc/main.rs:1081:53
+     [1m[94m|[0m
+[1m[94m1081[0m [1m[94m|[0m     let ui_busy = buttons.iter().any(|(i, _)| *i != Interaction::None);
+     [1m[94m|[0m                                                     [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/breaking.rs:279:16
+    [1m[94m|[0m
+[1m[94m279[0m [1m[94m|[0m     ui: Query<&Interaction>,
+    [1m[94m|[0m                [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/breaking.rs:280:22
+    [1m[94m|[0m
+[1m[94m280[0m [1m[94m|[0m     pressed: Query<(&Interaction, &FlyButton), Changed<Interaction>>,
+    [1m[94m|[0m                      [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/breaking.rs:280:56
+    [1m[94m|[0m
+[1m[94m280[0m [1m[94m|[0m     pressed: Query<(&Interaction, &FlyButton), Changed<Interaction>>,
+    [1m[94m|[0m                                                        [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/breaking.rs:285:18
+    [1m[94m|[0m
+[1m[94m285[0m [1m[94m|[0m         if *i == Interaction::Pressed && *b == FlyButton::Break {
+    [1m[94m|[0m                  [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/breaking.rs:288:18
+    [1m[94m|[0m
+[1m[94m288[0m [1m[94m|[0m         if *i == Interaction::Pressed && *b == FlyButton::Tool {
+    [1m[94m|[0m                  [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/breaking.rs:299:43
+    [1m[94m|[0m
+[1m[94m299[0m [1m[94m|[0m     let ui_busy = ui.iter().any(|i| *i != Interaction::None);
+    [1m[94m|[0m                                           [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/editor.rs:192:16
+    [1m[94m|[0m
+[1m[94m192[0m [1m[94m|[0m     ui: Query<&Interaction>,
+    [1m[94m|[0m                [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/editor.rs:241:43
+    [1m[94m|[0m
+[1m[94m241[0m [1m[94m|[0m     let ui_busy = ui.iter().any(|i| *i != Interaction::None);
+    [1m[94m|[0m                                           [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: unused variable: `samples`[0m
+   [1m[94m--> [0msrc/breaking.rs:386:5
+    [1m[94m|[0m
+[1m[94m386[0m [1m[94m|[0m     samples: &TexSamples,
+    [1m[94m|[0m     [1m[33m^^^^^^^[0m [1m[33mhelp: if this is intentional, prefix it with an underscore: `_samples`[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mnote[0m: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+[1m[33mwarning[0m[1m: unused variable: `samples`[0m
+   [1m[94m--> [0msrc/breaking.rs:622:5
+    [1m[94m|[0m
+[1m[94m622[0m [1m[94m|[0m     samples: &TexSamples,
+    [1m[94m|[0m     [1m[33m^^^^^^^[0m [1m[33mhelp: if this is intentional, prefix it with an underscore: `_samples`[0m
+
+[1m[33mwarning[0m[1m: unused variable: `meshes`[0m
+   [1m[94m--> [0msrc/breaking.rs:623:5
+    [1m[94m|[0m
+[1m[94m623[0m [1m[94m|[0m     meshes: &Assets<Mesh>,
+    [1m[94m|[0m     [1m[33m^^^^^^[0m [1m[33mhelp: if this is intentional, prefix it with an underscore: `_meshes`[0m
+
+[1m[33mwarning[0m[1m: unused variable: `materials`[0m
+   [1m[94m--> [0msrc/breaking.rs:624:5
+    [1m[94m|[0m
+[1m[94m624[0m [1m[94m|[0m     materials: &mut Assets<StandardMaterial>,
+    [1m[94m|[0m     [1m[33m^^^^^^^^^[0m [1m[33mhelp: if this is intentional, prefix it with an underscore: `_materials`[0m
+
+[1m[33mwarning[0m[1m: unused variable: `commands`[0m
+   [1m[94m--> [0msrc/breaking.rs:625:5
+    [1m[94m|[0m
+[1m[94m625[0m [1m[94m|[0m     commands: &mut Commands,
+    [1m[94m|[0m     [1m[33m^^^^^^^^[0m [1m[33mhelp: if this is intentional, prefix it with an underscore: `_commands`[0m
+
+[1m[33mwarning[0m[1m: unused variable: `ma`[0m
+   [1m[94m--> [0msrc/breaking.rs:987:5
+    [1m[94m|[0m
+[1m[94m987[0m [1m[94m|[0m     ma: Res<ModelAssets>,
+    [1m[94m|[0m     [1m[33m^^[0m [1m[33mhelp: if this is intentional, prefix it with an underscore: `_ma`[0m
+
+[1m[33mwarning[0m[1m: unused variable: `asset_server`[0m
+   [1m[94m--> [0msrc/main.rs:663:5
+    [1m[94m|[0m
+[1m[94m663[0m [1m[94m|[0m     asset_server: Res<AssetServer>,
+    [1m[94m|[0m     [1m[33m^^^^^^^^^^^^[0m [1m[33mhelp: if this is intentional, prefix it with an underscore: `_asset_server`[0m
+
+[1m[33mwarning[0m[1m: function `page_store` is never used[0m
+   [1m[94m--> [0msrc/main.rs:482:4
+    [1m[94m|[0m
+[1m[94m482[0m [1m[94m|[0m fn page_store(key: &str, value: &str) {
+    [1m[94m|[0m    [1m[33m^^^^^^^^^^[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[33mwarning[0m[1m: field `0` is never read[0m
+  [1m[94m--> [0msrc/breaking.rs:55:23
+   [1m[94m|[0m
+[1m[94m55[0m [1m[94m|[0m pub struct TexSamples(pub HashMap<AssetId<Image>, TexSample>);
+   [1m[94m|[0m            [1m[94m----------[0m [1m[33m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+   [1m[94m|[0m            [1m[94m|[0m
+   [1m[94m|[0m            [1m[94mfield in this struct[0m
+   [1m[94m|[0m
+   [1m[94m= [0m[1mhelp[0m: consider removing this field
+
+[1m[33mwarning[0m: `worldshard-game` (bin "worldshard-game") generated 26 warnings (run `cargo fix --bin "worldshard-game" -p worldshard-game` to apply 9 suggestions)
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 8m 29s
+[1m[92m   Compiling[0m wgpu-types v30.0.2
+[1m[92m   Compiling[0m winit v0.30.13
+[1m[92m   Compiling[0m accesskit_winit v0.33.2
+[1m[92m   Compiling[0m bevy_reflect v0.20.1
+[1m[92m   Compiling[0m wgpu v30.0.2
+[1m[92m   Compiling[0m bevy_ecs v0.20.1
+[1m[92m   Compiling[0m bevy_math v0.20.1
+[1m[92m   Compiling[0m bevy_curve v0.20.1
+[1m[92m   Compiling[0m bevy_shape v0.20.1
+[1m[92m   Compiling[0m bevy_color v0.20.1
+[1m[92m   Compiling[0m bevy_app v0.20.1
+[1m[92m   Compiling[0m bevy_time v0.20.1
+[1m[92m   Compiling[0m bevy_transform v0.20.1
+[1m[92m   Compiling[0m bevy_diagnostic v0.20.1
+[1m[92m   Compiling[0m bevy_asset v0.20.1
+[1m[92m   Compiling[0m bevy_input v0.20.1
+[1m[92m   Compiling[0m bevy_log v0.20.1
+[1m[92m   Compiling[0m bevy_clipboard v0.20.1
+[1m[92m   Compiling[0m bevy_a11y v0.20.1
+[1m[92m   Compiling[0m bevy_window v0.20.1
+[1m[92m   Compiling[0m bevy_image v0.20.1
+[1m[92m   Compiling[0m bevy_mesh v0.20.1
+[1m[92m   Compiling[0m bevy_shader v0.20.1
+[1m[92m   Compiling[0m bevy_text v0.20.1
+[1m[92m   Compiling[0m bevy_camera v0.20.1
+[1m[92m   Compiling[0m bevy_material v0.20.1
+[1m[92m   Compiling[0m bevy_light v0.20.1
+[1m[92m   Compiling[0m bevy_extract v0.20.1
+[1m[92m   Compiling[0m bevy_render v0.20.1
+[1m[92m   Compiling[0m bevy_input_focus v0.20.1
+[1m[92m   Compiling[0m bevy_sprite v0.20.1
+[1m[92m   Compiling[0m bevy_world_serialization v0.20.1
+[1m[92m   Compiling[0m bevy_gltf v0.20.1
+[1m[92m   Compiling[0m bevy_ui v0.20.1
+[1m[92m   Compiling[0m bevy_core_pipeline v0.20.1
+[1m[92m   Compiling[0m bevy_sprite_render v0.20.1
+[1m[92m   Compiling[0m bevy_ui_render v0.20.1
+[1m[92m   Compiling[0m bevy_pbr v0.20.1
+[1m[92m   Compiling[0m bevy_winit v0.20.1
+[1m[92m   Compiling[0m bevy_internal v0.20.1
+[1m[92m   Compiling[0m bevy v0.20.1
+[1m[92m   Compiling[0m worldshard-game v0.1.0 (/home/runner/work/WorldShard/WorldShard/game)
+[1m[33mwarning[0m[1m: unused import: `bevy::render::render_resource::TextureFormat`[0m
+  [1m[94m--> [0msrc/main.rs:25:5
+   [1m[94m|[0m
+[1m[94m25[0m [1m[94m|[0m use bevy::render::render_resource::TextureFormat;
+   [1m[94m|[0m     [1m[33m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+   [1m[94m|[0m
+   [1m[94m= [0m[1mnote[0m: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+[1m[33mwarning[0m[1m: unused import: `bevy::camera::primitives::Aabb`[0m
+  [1m[94m--> [0msrc/water.rs:13:5
+   [1m[94m|[0m
+[1m[94m13[0m [1m[94m|[0m use bevy::camera::primitives::Aabb;
+   [1m[94m|[0m     [1m[33m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/main.rs:969:17
+    [1m[94m|[0m
+[1m[94m969[0m [1m[94m|[0m                 Interaction::None,
+    [1m[94m|[0m                 [1m[33m^^^^^^^^^^^[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mnote[0m: `#[warn(deprecated)]` on by default
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+    [1m[94m--> [0msrc/main.rs:1035:22
+     [1m[94m|[0m
+[1m[94m1035[0m [1m[94m|[0m     buttons: Query<(&Interaction, &FlyButton)>,
+     [1m[94m|[0m                      [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+    [1m[94m--> [0msrc/main.rs:1036:26
+     [1m[94m|[0m
+[1m[94m1036[0m [1m[94m|[0m     pressed_now: Query<(&Interaction, &FlyButton), Changed<Interaction>>,
+     [1m[94m|[0m                          [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+    [1m[94m--> [0msrc/main.rs:1036:60
+     [1m[94m|[0m
+[1m[94m1036[0m [1m[94m|[0m     pressed_now: Query<(&Interaction, &FlyButton), Changed<Interaction>>,
+     [1m[94m|[0m                                                            [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+    [1m[94m--> [0msrc/main.rs:1052:18
+     [1m[94m|[0m
+[1m[94m1052[0m [1m[94m|[0m         if *i == Interaction::Pressed {
+     [1m[94m|[0m                  [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+    [1m[94m--> [0msrc/main.rs:1061:18
+     [1m[94m|[0m
+[1m[94m1061[0m [1m[94m|[0m         if *i == Interaction::Pressed {
+     [1m[94m|[0m                  [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+    [1m[94m--> [0msrc/main.rs:1081:53
+     [1m[94m|[0m
+[1m[94m1081[0m [1m[94m|[0m     let ui_busy = buttons.iter().any(|(i, _)| *i != Interaction::None);
+     [1m[94m|[0m                                                     [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/breaking.rs:279:16
+    [1m[94m|[0m
+[1m[94m279[0m [1m[94m|[0m     ui: Query<&Interaction>,
+    [1m[94m|[0m                [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/breaking.rs:280:22
+    [1m[94m|[0m
+[1m[94m280[0m [1m[94m|[0m     pressed: Query<(&Interaction, &FlyButton), Changed<Interaction>>,
+    [1m[94m|[0m                      [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/breaking.rs:280:56
+    [1m[94m|[0m
+[1m[94m280[0m [1m[94m|[0m     pressed: Query<(&Interaction, &FlyButton), Changed<Interaction>>,
+    [1m[94m|[0m                                                        [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/breaking.rs:285:18
+    [1m[94m|[0m
+[1m[94m285[0m [1m[94m|[0m         if *i == Interaction::Pressed && *b == FlyButton::Break {
+    [1m[94m|[0m                  [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/breaking.rs:288:18
+    [1m[94m|[0m
+[1m[94m288[0m [1m[94m|[0m         if *i == Interaction::Pressed && *b == FlyButton::Tool {
+    [1m[94m|[0m                  [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/breaking.rs:299:43
+    [1m[94m|[0m
+[1m[94m299[0m [1m[94m|[0m     let ui_busy = ui.iter().any(|i| *i != Interaction::None);
+    [1m[94m|[0m                                           [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/editor.rs:192:16
+    [1m[94m|[0m
+[1m[94m192[0m [1m[94m|[0m     ui: Query<&Interaction>,
+    [1m[94m|[0m                [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: use of deprecated type alias `bevy::bevy_ui::Interaction`: Use picking::hover::Hovered and ui::Pressed.[0m
+   [1m[94m--> [0msrc/editor.rs:241:43
+    [1m[94m|[0m
+[1m[94m241[0m [1m[94m|[0m     let ui_busy = ui.iter().any(|i| *i != Interaction::None);
+    [1m[94m|[0m                                           [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: unused variable: `samples`[0m
+   [1m[94m--> [0msrc/breaking.rs:386:5
+    [1m[94m|[0m
+[1m[94m386[0m [1m[94m|[0m     samples: &TexSamples,
+    [1m[94m|[0m     [1m[33m^^^^^^^[0m [1m[33mhelp: if this is intentional, prefix it with an underscore: `_samples`[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mnote[0m: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+[1m[33mwarning[0m[1m: unused variable: `samples`[0m
+   [1m[94m--> [0msrc/breaking.rs:622:5
+    [1m[94m|[0m
+[1m[94m622[0m [1m[94m|[0m     samples: &TexSamples,
+    [1m[94m|[0m     [1m[33m^^^^^^^[0m [1m[33mhelp: if this is intentional, prefix it with an underscore: `_samples`[0m
+
+[1m[33mwarning[0m[1m: unused variable: `meshes`[0m
+   [1m[94m--> [0msrc/breaking.rs:623:5
+    [1m[94m|[0m
+[1m[94m623[0m [1m[94m|[0m     meshes: &Assets<Mesh>,
+    [1m[94m|[0m     [1m[33m^^^^^^[0m [1m[33mhelp: if this is intentional, prefix it with an underscore: `_meshes`[0m
+
+[1m[33mwarning[0m[1m: unused variable: `materials`[0m
+   [1m[94m--> [0msrc/breaking.rs:624:5
+    [1m[94m|[0m
+[1m[94m624[0m [1m[94m|[0m     materials: &mut Assets<StandardMaterial>,
+    [1m[94m|[0m     [1m[33m^^^^^^^^^[0m [1m[33mhelp: if this is intentional, prefix it with an underscore: `_materials`[0m
+
+[1m[33mwarning[0m[1m: unused variable: `commands`[0m
+   [1m[94m--> [0msrc/breaking.rs:625:5
+    [1m[94m|[0m
+[1m[94m625[0m [1m[94m|[0m     commands: &mut Commands,
+    [1m[94m|[0m     [1m[33m^^^^^^^^[0m [1m[33mhelp: if this is intentional, prefix it with an underscore: `_commands`[0m
+
+[1m[33mwarning[0m[1m: unused variable: `ma`[0m
+   [1m[94m--> [0msrc/breaking.rs:987:5
+    [1m[94m|[0m
+[1m[94m987[0m [1m[94m|[0m     ma: Res<ModelAssets>,
+    [1m[94m|[0m     [1m[33m^^[0m [1m[33mhelp: if this is intentional, prefix it with an underscore: `_ma`[0m
+
+[1m[33mwarning[0m[1m: unused variable: `asset_server`[0m
+   [1m[94m--> [0msrc/main.rs:663:5
+    [1m[94m|[0m
+[1m[94m663[0m [1m[94m|[0m     asset_server: Res<AssetServer>,
+    [1m[94m|[0m     [1m[33m^^^^^^^^^^^^[0m [1m[33mhelp: if this is intentional, prefix it with an underscore: `_asset_server`[0m
+
+[1m[33mwarning[0m[1m: function `page_store` is never used[0m
+   [1m[94m--> [0msrc/main.rs:482:4
+    [1m[94m|[0m
+[1m[94m482[0m [1m[94m|[0m fn page_store(key: &str, value: &str) {
+    [1m[94m|[0m    [1m[33m^^^^^^^^^^[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[33mwarning[0m[1m: field `0` is never read[0m
+  [1m[94m--> [0msrc/breaking.rs:55:23
+   [1m[94m|[0m
+[1m[94m55[0m [1m[94m|[0m pub struct TexSamples(pub HashMap<AssetId<Image>, TexSample>);
+   [1m[94m|[0m            [1m[94m----------[0m [1m[33m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+   [1m[94m|[0m            [1m[94m|[0m
+   [1m[94m|[0m            [1m[94mfield in this struct[0m
+   [1m[94m|[0m
+   [1m[94m= [0m[1mhelp[0m: consider removing this field
+
+[1m[33mwarning[0m: `worldshard-game` (bin "worldshard-game") generated 26 warnings (run `cargo fix --bin "worldshard-game" -p worldshard-game` to apply 9 suggestions)
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 7m 21s
+dist/worldshard_bg.wasm: 60411255 -> 27229567 bytes
+dist/worldshard_webgpu_bg.wasm: 57924882 -> 25334243 bytes
+gzipped dist/worldshard_bg.wasm bytes: 9419494
+gzipped dist/worldshard_webgpu_bg.wasm bytes: 8652221
+total 78272
+drwxr-xr-x  4 runner runner     4096 Dec 16 04:04 .
+drwxr-xr-x 12 runner runner     4096 Dec 16 04:02 ..
+-rw-r--r--  1 runner runner        0 Dec 16 04:04 .nojekyll
+drwxr-xr-x  3 runner runner     4096 Dec 16 04:04 assets
+drwxr-xr-x  2 runner runner     4096 Dec 16 04:04 icons
+-rw-r--r--  1 runner runner    99876 Dec 16 04:04 index.html
+-rw-r--r--  1 runner runner      662 Dec 16 04:04 manifest.webmanifest
+-rw-r--r--  1 runner runner      113 Dec 16 04:04 wasm-parts.json
+-rw-r--r--  1 runner runner   106215 Dec 16 04:02 worldshard.js
+-rw-r--r--  1 runner runner 15000000 Dec 16 04:04 worldshard_bg.part0.wasm
+-rw-r--r--  1 runner runner 12229567 Dec 16 04:04 worldshard_bg.part1.wasm
+-rw-r--r--  1 runner runner 27229567 Dec 16 04:03 worldshard_bg.wasm
+-rw-r--r--  1 runner runner   113812 Dec 16 04:02 worldshard_webgpu.js
+-rw-r--r--  1 runner runner 25334243 Dec 16 04:04 worldshard_webgpu_bg.wasm
