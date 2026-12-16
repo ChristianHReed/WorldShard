@@ -47,6 +47,10 @@ use breaking::{BreakMode, Breakage, PropPart, TexSamples};
 
 mod water;
 mod voxels;
+mod voxprops;
+mod editor;
+mod livetiles;
+mod workbench;
 
 // Pulled in only to switch on browser randomness for Bevy's dependencies.
 #[cfg(target_arch = "wasm32")]
@@ -289,6 +293,8 @@ struct Mats {
     terrain: Handle<GroundMaterial>,
     /// the voxel ground (see voxels.rs): back faces culled
     voxel: Handle<GroundMaterial>,
+    /// the water at rest over the voxel ground (the world's water's look, kept where the world's leaves off)
+    vwater: Handle<GroundMaterial>,
     /// the world's water and lava: the terrain's material in a water mode (see haze.wesl)
     water: Handle<GroundMaterial>,
     lava: Handle<GroundMaterial>,
@@ -315,8 +321,9 @@ struct Player {
 #[derive(Resource, Default)]
 struct Streamer {
     chunks: HashMap<NodeKey, Entity>,
-    /// each chunk's land mesh (hidden where the voxel ground covers all of it: see voxels.rs)
+    /// each chunk's land and water meshes (hidden where the voxel ground covers all of it: see voxels.rs)
     land: HashMap<NodeKey, Entity>,
+    water: HashMap<NodeKey, Entity>,
     grass: HashMap<(i64, i64), Option<Entity>>,
     ready: bool,
     /// (tiled loading) the chunks wanted, those in view first, and how many are in view; worked out again only
@@ -470,6 +477,13 @@ fn remove_loading_cover() {
 fn page_get(key: &str) -> Option<String> {
     web_sys::window()?.local_storage().ok()??.get_item(key).ok()?
 }
+/// Keep a value in the page's storage (`localStorage[key]`).
+#[cfg(target_arch = "wasm32")]
+fn page_store(key: &str, value: &str) {
+    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+        let _ = s.set_item(key, value);
+    }
+}
 /// Hand the web page a value (as `window[name]`): text, or bytes.
 #[cfg(target_arch = "wasm32")]
 fn page_set_text(name: &str, value: &str) {
@@ -487,6 +501,22 @@ fn page_read(name: &str) -> Option<String> {
 fn page_has(name: &str) -> bool {
     web_sys::window().is_some_and(|w| js_sys::Reflect::get(&w, &JsValue::from_str(name)).is_ok_and(|v| !v.is_undefined() && !v.is_null()))
 }
+/// Take the first bytes (a Uint8Array) from the list the page keeps on `window[name]`.
+#[cfg(target_arch = "wasm32")]
+fn page_take_bytes(name: &str) -> Option<Vec<u8>> {
+    use wasm_bindgen::JsCast;
+    let w = web_sys::window()?;
+    let list: js_sys::Array = js_sys::Reflect::get(&w, &JsValue::from_str(name)).ok()?.dyn_into().ok()?;
+    if list.length() == 0 {
+        return None;
+    }
+    let first: js_sys::Uint8Array = list.shift().dyn_into().ok()?;
+    Some(first.to_vec())
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn page_take_bytes(_name: &str) -> Option<Vec<u8>> {
+    None
+}
 #[cfg(target_arch = "wasm32")]
 fn page_set_bytes(name: &str, bytes: &[u8]) {
     if let Some(w) = web_sys::window() {
@@ -498,6 +528,8 @@ fn page_set_bytes(name: &str, bytes: &[u8]) {
 fn page_get(_key: &str) -> Option<String> {
     None
 }
+#[cfg(not(target_arch = "wasm32"))]
+fn page_store(_key: &str, _value: &str) {}
 #[cfg(not(target_arch = "wasm32"))]
 fn page_set_text(_name: &str, _value: &str) {}
 #[cfg(not(target_arch = "wasm32"))]
@@ -544,6 +576,10 @@ fn main() {
         .insert_resource(TouchState::default())
         .insert_resource(Streamer::default())
         .init_resource::<voxels::VoxGround>()
+        .init_resource::<voxprops::VoxProps>()
+        .init_resource::<editor::Editor>()
+        .init_resource::<livetiles::LiveTiles>()
+        .init_resource::<workbench::Workbench>()
         .init_resource::<water::WaterZone>()
         .insert_resource(Plants::default())
         .insert_resource(TexSamples::default())
@@ -565,7 +601,7 @@ fn main() {
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (move_player, stream_world, voxels::stream_voxels, stream_plants, place_relative, sky_and_light, update_hud, autosave, hide_loader).chain(),
+            (move_player, livetiles::live_tiles, editor::editor_update, workbench::workbench_update, stream_world, voxels::stream_voxels, stream_plants, voxprops::voxprop_assets, voxprops::voxprop_lod, place_relative, sky_and_light, update_hud, autosave, hide_loader).chain(),
         )
         .add_systems(Update, (apply_settings, web_bridge).before(move_player))
         .add_systems(Update, show_city_pieces.after(stream_plants))
@@ -662,6 +698,7 @@ fn setup(
             } },
         }),
         water: ground_materials.add(water_material(true)),
+        vwater: ground_materials.add(water_material(true)),
         lava: ground_materials.add(water_material(false)),
         plants: materials.add(StandardMaterial {
             base_color: Color::WHITE,
@@ -1002,7 +1039,10 @@ fn move_player(
     mut pl: ResMut<Player>,
     mut banner: ResMut<Banner>,
     bk: Res<Breakage>,
+    ed: Res<editor::Editor>,
 ) {
+    // (the editor's Paint: the left button and a finger on the right of the screen paint, not turn)
+    let painting = ed.on && ed.paint_mode;
     let dt = time.delta_secs().min(0.05) as f64;
     let t = &w.0;
 
@@ -1043,7 +1083,7 @@ fn move_player(
     // look
     let mut look = Vec2::ZERO;
     for ev in motion.read() {
-        if mouse.pressed(MouseButton::Left) || mouse.pressed(MouseButton::Right) {
+        if (mouse.pressed(MouseButton::Left) && !painting) || mouse.pressed(MouseButton::Right) {
             look += ev.delta * 0.0042;
         }
     }
@@ -1054,7 +1094,7 @@ fn move_player(
         }
         if touch.position().x < width * 0.45 && ts.move_id.is_none() {
             ts.move_id = Some(touch.id());
-        } else if ts.look_id.is_none() {
+        } else if ts.look_id.is_none() && !painting {
             ts.look_id = Some(touch.id());
         }
     }
@@ -1118,7 +1158,12 @@ fn move_player(
         clamp_to_wall(&mut pl, &mut banner);
     } else {
         let s = t.sample(pl.x, pl.z);
-        let water = s.water.unwrap_or(f64::MIN);
+        // (the editor's water where it was edited)
+        let water = match bk.ground.edits.water_at(pl.x, pl.z) {
+            Some((w, _)) if w.is_finite() => w as f64,
+            Some(_) => f64::MIN,
+            None => s.water.unwrap_or(f64::MIN),
+        };
         let swimming = ground < water - 1.0;
         let speed = match (swimming, run) {
             (true, true) => 7.0,
@@ -1310,10 +1355,13 @@ fn stream_world(
         }
         let c = meshgen::build_chunk(t, *k);
         let e = spawn_anchored(&mut commands, &mut assets, Anchor { x: c.origin[0], y: 0.0, z: c.origin[1] }, Vec::new());
-        for (m, mat) in [(c.water, &mats.water), (c.lava, &mats.lava)] {
+        for (m, mat, is_water) in [(c.water, &mats.water, true), (c.lava, &mats.lava, false)] {
             if let Some(m) = m.filter(|m| !m.is_empty()) {
                 let (mesh, aabb) = to_mesh(m);
-                commands.spawn((Mesh3d(assets.add(mesh)), MeshMaterial3d(mat.clone()), aabb, NotShadowCaster, ChildOf(e)));
+                let id = commands.spawn((Mesh3d(assets.add(mesh)), MeshMaterial3d(mat.clone()), aabb, NotShadowCaster, ChildOf(e))).id();
+                if is_water {
+                    st.water.insert(*k, id);
+                }
             }
         }
         if let Some(m) = c.terrain {
@@ -1340,6 +1388,7 @@ fn stream_world(
             commands.entity(e).despawn();
         }
         st.land.remove(&k);
+        st.water.remove(&k);
     }
 
     // grass tufts close to the player (not when flying)
@@ -1537,20 +1586,7 @@ fn plant_material(
     if let Some(h) = cache.get(&(part, tint)) {
         return h.clone();
     }
-    let foliage = matches!(part, "Leaves" | "Needles" | "Plant");
-    let c = match (part, tint) {
-        (_, Tint::Dark) if foliage => [0.62, 0.74, 0.64],
-        (_, Tint::Swamp) if foliage => [0.85, 0.88, 0.66],
-        (_, Tint::Dry) if foliage => [1.0, 0.95, 0.7],
-        ("Stone", Tint::Desert) => [1.0, 0.88, 0.72],
-        ("Plaster", Tint::Dry) => [1.0, 0.95, 0.86],
-        ("Plaster", Tint::Desert) => [1.0, 0.9, 0.78],
-        ("Plaster", Tint::Dark) => [0.93, 0.95, 0.99],
-        ("Roof", Tint::Dry) => [0.94, 0.9, 0.84],
-        ("Roof", Tint::Desert) => [1.0, 0.9, 0.8],
-        ("Roof", Tint::Dark) => [0.86, 0.89, 0.95],
-        _ => [1.0, 1.0, 1.0],
-    };
+    let c = meshgen::tint_factor(part, tint);
     let rough = match part {
         "Leaves" | "Needles" => 0.8,
         "Plant" | "Fungus" | "Fruit" => 0.7,
@@ -1581,6 +1617,11 @@ struct Plants {
     ready: bool,
     /// how far through the dug patches (`Breakage::bare`) the small plants have caught up
     bare_seen: usize,
+    /// the editor's changes to what things stand on or are (`Edits::props_changed`) looked at, the squares still
+    /// to place again (at most three times a second), and when they last were
+    props_seen: u64,
+    props_rects: Vec<[f64; 4]>,
+    props_last: f64,
 }
 
 /// Spawns real models for `placements` under one anchored entity.
@@ -1597,15 +1638,34 @@ fn spawn_models(
     placements: &[Placement],
     cast_shadows: bool,
     cell: Option<(i64, i64)>,
+    mut vox: Option<&mut voxprops::VoxProps>,
 ) -> Entity {
     let parent = commands.spawn((anchor, Transform::default(), Visibility::default())).id();
     for (index, p) in placements.iter().enumerate() {
-        if p.model == model::MINE {
+        // (mine entrances are stand-ins; things the editor took away have size 0)
+        if p.model == model::MINE || p.scale <= 0.0 {
             continue;
         }
         let info = &MODELS[p.model as usize];
         let Some(handles) = &ma.parts[p.model as usize] else { continue };
         let tf = Transform { translation: Vec3::from_array(p.pos), rotation: Quat::from_rotation_y(p.rot), scale: Vec3::splat(p.scale) };
+        // trees, bushes, boulders, buildings and the farm's things: one entity drawing the voxel build, in 80 cm
+        // cubes to start with (voxprops.rs makes it finer as the player comes near)
+        if let (Some(vp), Some(data)) = (vox.as_deref_mut(), ma.data[p.model as usize].as_ref()) {
+            if worldshard::voxbuild::is_build(p.model) {
+                let lod = worldshard::voxbuild::LODS.len() as u8 - 1;
+                let (h, aabb) = vp.mesh(meshes, data, p.model, lod, p.tint);
+                let mat = vp.material(materials);
+                let mut e = commands.spawn((Mesh3d(h), MeshMaterial3d(mat), tf, aabb, ChildOf(parent), voxprops::VoxProp { model: p.model, tint: p.tint, lod }));
+                if !cast_shadows {
+                    e.insert(NotShadowCaster);
+                }
+                if let Some(cell) = cell {
+                    e.insert(PropPart { cell, index: index as u32 });
+                }
+                continue;
+            }
+        }
         for (k, &part) in info.parts.iter().enumerate() {
             let mat = plant_material(cache, materials, part, p.tint);
             let mut e = commands.spawn((Mesh3d(handles[k].clone()), MeshMaterial3d(mat), tf, ChildOf(parent)));
@@ -1643,7 +1703,9 @@ fn stream_plants(
     mut pt: ResMut<Plants>,
     win: Query<&Window, With<bevy::window::PrimaryWindow>>,
     bk: Res<Breakage>,
+    mut vp: ResMut<voxprops::VoxProps>,
 ) {
+    let vox_on = vp.on(&q);
     let t = &w.0;
     let first = !pt.ready;
     // ground dug since last time: the small plants over it go
@@ -1651,6 +1713,41 @@ fn stream_plants(
         let k = bk.bare[pt.bare_seen];
         pt.bare_seen += 1;
         for c in cells_over_patch(k, DETAIL_CELL) {
+            if let Some(Some(e)) = pt.detail.remove(&c) {
+                commands.entity(e).despawn();
+            }
+        }
+    }
+    // the editor changed what things stand on or are: the cells over it are placed again, the near ones at once
+    // (the old one goes once the new is there)
+    let mut redo: HashSet<(i64, i64)> = HashSet::new();
+    let mut retire: Vec<Entity> = Vec::new();
+    if bk.ground.edits.props_rev != pt.props_seen {
+        let seen = pt.props_seen;
+        let rects: Vec<[f64; 4]> = bk.ground.edits.props_changed.iter().filter(|(r, _)| *r > seen).map(|(_, q)| *q).collect();
+        pt.props_rects.extend(rects);
+        pt.props_seen = bk.ground.edits.props_rev;
+    }
+    if !pt.props_rects.is_empty() && now_ms() - pt.props_last > 330.0 {
+        pt.props_last = now_ms();
+        let rects = std::mem::take(&mut pt.props_rects);
+        let over = |c: &(i64, i64), size: f64| {
+            let (x0, z0) = (c.0 as f64 * size, c.1 as f64 * size);
+            rects.iter().any(|r| x0 < r[2] && x0 + size > r[0] && z0 < r[3] && z0 + size > r[1])
+        };
+        let cells: Vec<(i64, i64)> = pt.placements.keys().copied().filter(|c| over(c, PROP_CELL)).collect();
+        for c in cells {
+            pt.placements.remove(&c);
+            if let Some(e) = pt.near.remove(&c) {
+                retire.push(e);
+                redo.insert(c);
+            }
+            if let Some(Some(e)) = pt.far.remove(&c) {
+                commands.entity(e).despawn();
+            }
+        }
+        let small: Vec<(i64, i64)> = pt.detail.keys().copied().filter(|c| over(c, DETAIL_CELL)).collect();
+        for c in small {
             if let Some(Some(e)) = pt.detail.remove(&c) {
                 commands.entity(e).despawn();
             }
@@ -1680,16 +1777,18 @@ fn stream_plants(
     // stand-in shapes)
     let mut budget = if first { usize::MAX } else { 2 };
     for &c in &near_want {
-        if budget == 0 {
-            break;
+        if budget == 0 && !redo.contains(&c) {
+            continue;
         }
         if pt.near.contains_key(&c) {
             continue;
         }
         let fine = q.fine;
+        let edits = &bk.ground.edits;
         let pl_list = pt.placements.entry(c).or_insert_with(|| {
             let mut v = meshgen::prop_placements(t, c.0, c.1);
             v.retain(|p| fine || !meshgen::blades_only_fine(p.model));
+            edits.edit_placements(t, &mut v, (c.0 as f64 + 0.5) * PROP_CELL, (c.1 as f64 + 0.5) * PROP_CELL, PROP_CELL * 0.5, true);
             v
         });
         let mut seen = HashSet::new();
@@ -1700,9 +1799,12 @@ fn stream_plants(
             }
         }
         let (x, z) = ((c.0 as f64 + 0.5) * PROP_CELL, (c.1 as f64 + 0.5) * PROP_CELL);
-        let e = spawn_models(&mut commands, &mut meshes, &mut materials, &mut pt.materials, &ma, &mats.plants, &kinds.0, Anchor { x, y: 0.0, z }, pl_list, true, Some(c));
+        let e = spawn_models(&mut commands, &mut meshes, &mut materials, &mut pt.materials, &ma, &mats.plants, &kinds.0, Anchor { x, y: 0.0, z }, pl_list, true, Some(c), vox_on.then_some(&mut *vp));
         pt.near.insert(c, e);
-        budget -= 1;
+        budget = budget.saturating_sub(1);
+    }
+    for e in retire {
+        commands.entity(e).despawn();
     }
     // far cells: one merged mesh of stand-in shapes each
     let mut budget = if first { if q.name == "full" { 60 } else { 16 } } else { 4 };
@@ -1713,7 +1815,12 @@ fn stream_plants(
         if pt.far.contains_key(&c) {
             continue;
         }
-        let pl_list = pt.placements.entry(c).or_insert_with(|| meshgen::prop_placements(t, c.0, c.1));
+        let edits = &bk.ground.edits;
+        let pl_list = pt.placements.entry(c).or_insert_with(|| {
+            let mut v = meshgen::prop_placements(t, c.0, c.1);
+            edits.edit_placements(t, &mut v, (c.0 as f64 + 0.5) * PROP_CELL, (c.1 as f64 + 0.5) * PROP_CELL, PROP_CELL * 0.5, true);
+            v
+        });
         let e = meshgen::placeholder_mesh(&kinds.0, pl_list, true).map(|m| {
             let (x, z) = ((c.0 as f64 + 0.5) * PROP_CELL, (c.1 as f64 + 0.5) * PROP_CELL);
             spawn_anchored(&mut commands, &mut meshes, Anchor { x, y: 0.0, z }, vec![(m, mats.plants.clone())])
@@ -1755,10 +1862,13 @@ fn stream_plants(
             continue;
         }
         let (dcx, dcz) = ((c.0 as f64 + 0.5) * DETAIL_CELL, (c.1 as f64 + 0.5) * DETAIL_CELL);
-        let list: Vec<Placement> = meshgen::detail_placements(t, c.0, c.1)
+        let mut list: Vec<Placement> = meshgen::detail_placements(t, c.0, c.1)
             .into_iter()
             .filter(|p| (q.fine || !meshgen::blades_only_fine(p.model)) && !dug_away(&bk, t, dcx + p.pos[0] as f64, dcz + p.pos[2] as f64))
             .collect();
+        // (on the sculpted ground; none where the editor took things away)
+        bk.ground.edits.edit_placements(t, &mut list, dcx, dcz, DETAIL_CELL * 0.5, false);
+        list.retain(|p| p.scale > 0.0);
         let mut seen = HashSet::new();
         for p in &list {
             if seen.insert(p.model) && !model_ready(&ma, p.model) {
@@ -1768,7 +1878,7 @@ fn stream_plants(
         }
         let e = (!list.is_empty()).then(|| {
             let (x, z) = ((c.0 as f64 + 0.5) * DETAIL_CELL, (c.1 as f64 + 0.5) * DETAIL_CELL);
-            spawn_models(&mut commands, &mut meshes, &mut materials, &mut pt.materials, &ma, &mats.plants, &kinds.0, Anchor { x, y: 0.0, z }, &list, false, None)
+            spawn_models(&mut commands, &mut meshes, &mut materials, &mut pt.materials, &ma, &mats.plants, &kinds.0, Anchor { x, y: 0.0, z }, &list, false, None, None)
         });
         pt.detail.insert(c, e);
         budget -= 1;
@@ -1964,11 +2074,21 @@ fn sky_and_light(
     if let Some(mut ext) = ground_materials.get(&mats.ground).map(|g| g.extension.clone()) {
         ext.u.sky = { let z = lin(rgb(s.sky_col)) * 0.72; Vec4::new(z.x, z.y, z.z, 1.0) };
         ext.u.waves = wz.wave_rect.map_or(Vec4::ZERO, |r| Vec4::new((r[0] - pl.x) as f32, (r[1] - pl.z) as f32, (r[2] - pl.x) as f32, (r[3] - pl.z) as f32));
-        for (h, mode, keep) in [(&mats.water, 2.0, 0.0), (&mats.lava, 3.0, 0.0), (&wm.voxel, 1.0, 1.0), (&wm.waves, 4.0, 1.0), (&wm.lava, 3.0, 1.0), (&wm.rock, 0.0, 1.0)] {
+        // (the world's water leaves out the voxel ground's square, flag 2; the voxel ground's water draws there)
+        for (h, mode, keep, flag) in [
+            (&mats.water, 2.0, 0.0, 2.0),
+            (&mats.vwater, 2.0, 0.0, 1.0),
+            (&mats.lava, 3.0, 0.0, 0.0),
+            (&wm.voxel, 1.0, 1.0, 0.0),
+            (&wm.waves, 4.0, 1.0, 0.0),
+            (&wm.lava, 3.0, 1.0, 0.0),
+            (&wm.rock, 0.0, 1.0, 0.0),
+        ] {
             if let Some(mut m) = ground_materials.get_mut(h) {
                 m.extension = ext.clone();
                 m.extension.u.holes_n.y = keep;
                 m.extension.u.holes_n.z = mode;
+                m.extension.u.holes_n.w = flag;
             }
         }
     }

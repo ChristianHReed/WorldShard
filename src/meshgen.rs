@@ -93,7 +93,7 @@ pub fn sea_colour(depth: f32) -> [f32; 3] {
     mix3(c, [0.93, 0.97, 0.96], (1.0 - sm(0.1, 0.9, depth as f64) as f32) * 0.65)
 }
 
-fn lake_colour(depth: f32) -> [f32; 3] {
+pub fn lake_colour(depth: f32) -> [f32; 3] {
     let c = mix3([0.45, 0.80, 0.70], [0.12, 0.45, 0.50], sm(0.0, 10.0, depth as f64) as f32);
     mix3(c, [0.90, 0.95, 0.90], (1.0 - sm(0.1, 0.7, depth as f64) as f32) * 0.5)
 }
@@ -1061,6 +1061,25 @@ pub fn wanted_sets(t: &Terrain, x: f64, z: f64, reach: f64) -> [bool; 7] {
     out
 }
 
+/// How a part's colour is shifted by its tint (sRGB factors): darker foliage in the dark forest, drier in the
+/// dry lands, sun-bleached plaster and roofs.
+pub fn tint_factor(part: &str, tint: Tint) -> [f32; 3] {
+    let foliage = matches!(part, "Leaves" | "Needles" | "Plant");
+    match (part, tint) {
+        (_, Tint::Dark) if foliage => [0.62, 0.74, 0.64],
+        (_, Tint::Swamp) if foliage => [0.85, 0.88, 0.66],
+        (_, Tint::Dry) if foliage => [1.0, 0.95, 0.7],
+        ("Stone", Tint::Desert) => [1.0, 0.88, 0.72],
+        ("Plaster", Tint::Dry) => [1.0, 0.95, 0.86],
+        ("Plaster", Tint::Desert) => [1.0, 0.9, 0.78],
+        ("Plaster", Tint::Dark) => [0.93, 0.95, 0.99],
+        ("Roof", Tint::Dry) => [0.94, 0.9, 0.84],
+        ("Roof", Tint::Desert) => [1.0, 0.9, 0.8],
+        ("Roof", Tint::Dark) => [0.86, 0.89, 0.95],
+        _ => [1.0, 1.0, 1.0],
+    }
+}
+
 /// Colour variations of the same material, by where a plant grows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tint {
@@ -1386,6 +1405,10 @@ fn placeholder_height(k: PropKind) -> f32 {
 pub fn placeholder_mesh(kinds: &PropKinds, placements: &[Placement], far: bool) -> Option<MeshData> {
     let mut m = MeshData::default();
     for p in placements {
+        // (taken away in the editor)
+        if p.scale <= 0.0 {
+            continue;
+        }
         if far && p.model != model::MINE {
             if let Some((w, l, h)) = building_box(p.model) {
                 house_box(&mut m, p.pos, p.rot, w, l, h, p.tint);

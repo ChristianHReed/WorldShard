@@ -100,6 +100,8 @@ pub struct Breakage {
     /// the ground dug into cubes, and the terrain's points it was worked out from
     pub ground: Dug,
     cache: voxground::Cache,
+    /// the terrain's points the editor's brushes worked from (see editor.rs)
+    pub edit_cache: voxground::Cache,
     /// digs saved earlier, by the finest chunks they reach, waiting to be dug again; and those done
     pending: HashMap<VKey, Vec<usize>>,
     applied: std::collections::HashSet<usize>,
@@ -161,6 +163,15 @@ impl Breakage {
     /// Every blow so far, for the save.
     pub fn edits(&self) -> &[Edit] {
         &self.edits
+    }
+
+    /// Forget the edits after the first `n` (the editor's playtest: nothing done in it is kept).
+    pub fn truncate_edits(&mut self, n: usize) {
+        self.edits.truncate(n);
+        self.applied.retain(|&i| i < n);
+        for v in self.pending.values_mut() {
+            v.retain(|&i| i < n);
+        }
     }
 
     /// A dig saved earlier (edit `n`, a ball at `p` of radius `r`), to be dug again once its ground is near.
@@ -239,7 +250,9 @@ pub fn stand(bk: &Breakage, t: &Terrain, x: f64, z: f64, y: f64) -> f64 {
     if (g - drawn).abs() > 0.05 {
         return g; // (on the bridge deck, not the ground)
     }
-    bk.ground.ground(x, z, drawn + 0.2).unwrap_or(g)
+    // (from above the sculpted ground, where the editor raised it)
+    let top = bk.ground.edits.height_at(x, z).map_or(drawn, |h| h.max(drawn));
+    bk.ground.ground(x, z, top + 0.2).unwrap_or(g)
 }
 
 /// The ground at (x, z) where it has been dug (the bottom of the hole), or None where it hasn't. `drawn` is the
@@ -388,7 +401,7 @@ fn topple_over_holes(
             }
             let (cx, cz) = ((cell.0 as f64 + 0.5) * PROP_CELL, (cell.1 as f64 + 0.5) * PROP_CELL);
             for (i, p) in list.iter().enumerate() {
-                let tree = matches!(MODELS.get(p.model as usize).and_then(|m| m.far), Some(PropKind::Broad) | Some(PropKind::Pine) | Some(PropKind::Dead));
+                let tree = p.scale > 0.0 && matches!(MODELS.get(p.model as usize).and_then(|m| m.far), Some(PropKind::Broad) | Some(PropKind::Pine) | Some(PropKind::Dead));
                 let foot = [cx + p.pos[0] as f64, p.pos[1] as f64, cz + p.pos[2] as f64];
                 if !tree || foot[0] < x0 || foot[0] >= x0 + c || foot[2] < z0 || foot[2] >= z0 + c {
                     continue;
@@ -527,7 +540,7 @@ fn strike(
         let Some(list) = pt.placements.get(&cell) else { continue };
         let (cx, cz) = ((cell.0 as f64 + 0.5) * PROP_CELL, (cell.1 as f64 + 0.5) * PROP_CELL);
         for (i, p) in list.iter().enumerate() {
-            if p.model == model::MINE {
+            if p.model == model::MINE || p.scale <= 0.0 {
                 continue;
             }
             let h = MODELS[p.model as usize].height as f64 * p.scale as f64;
@@ -741,7 +754,7 @@ fn start_gather_test(bk: &mut Breakage, pt: &Plants, pl: &mut Player) {
         let (cx, cz) = ((cell.0 as f64 + 0.5) * PROP_CELL, (cell.1 as f64 + 0.5) * PROP_CELL);
         for (i, p) in list.iter().enumerate() {
             let key = (cell, i as u32);
-            let tree = matches!(MODELS[p.model as usize].far, Some(PropKind::Broad) | Some(PropKind::Pine));
+            let tree = p.model != model::MINE && p.scale > 0.0 && matches!(MODELS[p.model as usize].far, Some(PropKind::Broad) | Some(PropKind::Pine));
             let pos = [cx + p.pos[0] as f64, p.pos[1] as f64, cz + p.pos[2] as f64];
             let d = (pos[0] - pl.x).hypot(pos[2] - pl.z);
             if tree && !bk.broken.contains_key(&key) && d > 3.0 && d < 40.0 && nearest.is_none_or(|n| d < n.0) {
@@ -913,7 +926,7 @@ pub fn break_props(
         let Some(list) = pt.placements.get(&cell) else { continue };
         let (cx, cz) = ((cell.0 as f64 + 0.5) * PROP_CELL, (cell.1 as f64 + 0.5) * PROP_CELL);
         for p in list {
-            let tree = matches!(MODELS[p.model as usize].far, Some(PropKind::Broad) | Some(PropKind::Pine));
+            let tree = p.model != model::MINE && p.scale > 0.0 && matches!(MODELS[p.model as usize].far, Some(PropKind::Broad) | Some(PropKind::Pine));
             let pos = [cx + p.pos[0] as f64, p.pos[1] as f64, cz + p.pos[2] as f64];
             let d = (pos[0] - pl.x).hypot(pos[2] - pl.z);
             if tree && d > 2.0 && d < 40.0 && nearest.is_none_or(|n| d < n.0) {

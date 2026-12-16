@@ -6,6 +6,8 @@ name: Desktop builds
 on:
   push:
     branches: [main]
+    # (the editor's tiles are data the live game fetches by itself: saving them builds nothing)
+    paths-ignore: ["data/tiles/**"]
   pull_request:
     paths: ["game/**", "src/**", "Cargo.toml", "Cargo.lock", ".github/workflows/desktop.yml"]
   workflow_dispatch:
